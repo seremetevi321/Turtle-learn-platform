@@ -1,0 +1,29 @@
+# Caddy сам получает и продлевает сертификаты HTTPS (Let's Encrypt).
+# Домены и почта берутся из deploy/.env.
+{
+	email {$ACME_EMAIL}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+# Сайт
+{$SITE_DOMAIN} {
+	import common
+	reverse_proxy frontend:3000
+}
+
+# API, файлы и живые соединения (чат, доска)
+{$API_DOMAIN} {
+	import common
+	# видео-разборы до 500 МБ
+	request_body {
+		max_size 520MB
+	}
+	reverse_proxy backend:4000
+}

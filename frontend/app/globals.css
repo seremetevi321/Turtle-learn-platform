@@ -1,0 +1,338 @@
+@import "tailwindcss";
+/* Шрифты лежат на нашем сервере, а не у Google: страница не ждёт чужой
+   сервер, и адрес посетителя не уходит за границу (152-ФЗ) */
+@import "@fontsource-variable/onest";
+@import "@fontsource-variable/golos-text";
+
+/* Тёмная тема включается классом .dark на <html> (переключатель в шапке),
+   а не настройкой системы — иначе dark:-утилиты расходились с темой сайта */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ──────────────────────────────────────────────────────────────
+   Дизайн-система «тетрадь и ручка».
+
+   Опора — предметная: школьная тетрадь в клетку и ручки, которыми
+   преподаватель проверяет работы. Отсюда три решения:
+   1) фон-сетка вместо плоской заливки — поле перестаёт быть пустым;
+   2) чернильная боковая панель — инструмент отделён от содержимого;
+   3) три типа поверхностей (лист / плитка / строка) вместо одной
+      универсальной карточки, чтобы в интерфейсе была иерархия.
+
+   Сырые значения палитры живут в namespace ink и pen, чтобы не
+   конфликтовать с namespace Tailwind (--color-*): иначе получается
+   самоссылка вида --color-primary: var(--color-primary).
+   ────────────────────────────────────────────────────────────── */
+:root {
+  /* Бумага: тёплая, чуть кремовая, но не «винтажная» */
+  --background: #F7F7FB;
+  --foreground: #16182B;
+
+  /* Чернила — основной цвет письма и тёмных поверхностей */
+  --ink-900: #14162B;
+  --ink-800: #1D2039;
+  --ink-700: #272B49;
+  --ink-500: #4A4F72;
+
+  /* Ручки: синяя — основное действие, красная — проверка,
+     жёлтый маркер — внимание, зелёная — выполнено */
+  --pen-blue: #3B4EDB;
+  --pen-blue-deep: #2E3CB0;
+  --pen-green: #16A06A;
+  --pen-red: #DC3B4B;
+  --marker-yellow: #FFCE2E;
+  --marker-coral: #FF7A59;
+
+  --surface: #FFFFFF;
+  --surface-muted: #EFEFF6;
+  --surface-sunken: #E7E7F1;
+  --border-subtle: rgba(22, 24, 43, 0.09);
+  --text-muted: rgba(22, 24, 43, 0.58);
+  --warning-text: #8A5A00;
+
+  /* Линии тетрадной сетки на фоне рабочей области */
+  --grid-line: rgba(22, 24, 43, 0.055);
+
+  /* Фон главного блока страницы. В светлой теме это чернила на бумаге,
+     в тёмной — наоборот, более светлый синий, иначе блок сливается с фоном
+     и перестаёт быть единственным акцентом. */
+  --hero-bg: #14162B;
+  --panel-edge: transparent;
+
+  /* Тени собраны слоями: контактная + мягкая. Одна «rgba(0,0,0,.1)»
+     под каждым блоком — то, от чего интерфейс выглядит плоским. */
+  --shadow-sheet: 0 1px 2px rgba(20, 22, 43, 0.06), 0 8px 24px -12px rgba(20, 22, 43, 0.18);
+  --shadow-raised: 0 2px 4px rgba(20, 22, 43, 0.08), 0 18px 36px -18px rgba(20, 22, 43, 0.28);
+
+  /* Шрифты подключены из пакетов @fontsource (см. начало файла).
+     Фолбэки — системные гротески. */
+  --font-heading: "Onest Variable", "Golos Text Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Golos Text Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.dark {
+  --background: #0F1020;
+  --foreground: #E9E9F2;
+
+  --ink-900: #0A0B18;
+  --ink-800: #15172B;
+  --ink-700: #1E2138;
+  --ink-500: #8A8FB5;
+
+  --pen-blue: #7C8BFF;
+  --pen-blue-deep: #93A0FF;
+  --pen-green: #35C98C;
+  --pen-red: #FF6B78;
+  --marker-yellow: #FFD76B;
+  --marker-coral: #FF9A7A;
+
+  --surface: #191B30;
+  --surface-muted: #21243C;
+  --surface-sunken: #14162A;
+  --border-subtle: rgba(233, 233, 242, 0.1);
+  --text-muted: rgba(233, 233, 242, 0.58);
+  --warning-text: #FFD66B;
+
+  --grid-line: rgba(233, 233, 242, 0.045);
+  --hero-bg: #272C63;
+  --panel-edge: rgba(233, 233, 242, 0.08);
+
+  --shadow-sheet: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+  --shadow-raised: 0 2px 4px rgba(0, 0, 0, 0.45), 0 18px 36px -18px rgba(0, 0, 0, 0.7);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+
+  --color-primary: var(--pen-blue);
+  --color-primary-dark: var(--pen-blue-deep);
+  --color-mint: var(--pen-green);
+  --color-coral: var(--marker-coral);
+  --color-yellow: var(--marker-yellow);
+  --color-danger: var(--pen-red);
+  --color-warning: var(--warning-text);
+
+  --color-ink: var(--ink-900);
+  --color-ink-soft: var(--ink-700);
+  --color-ink-muted: var(--ink-500);
+
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-border-subtle: var(--border-subtle);
+  --color-text-muted: var(--text-muted);
+
+  --font-sans: var(--font-body);
+  --font-display: var(--font-heading);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-display {
+  font-family: var(--font-heading);
+  letter-spacing: -0.018em;
+}
+
+/* ── Поверхности ──────────────────────────────────────────────
+   Три типа вместо одной универсальной карточки. */
+
+/* Лист: белая бумага с многослойной тенью, без рамки */
+.sheet {
+  background: var(--surface);
+  border-radius: 20px;
+  box-shadow: var(--shadow-sheet);
+}
+
+/* Плитка: цветная заливка под крупные цифры, без тени и рамки */
+.tile {
+  border-radius: 20px;
+}
+
+/* Маркерная полоса слева — помечает важное, заменяет рамку по кругу */
+.marked {
+  position: relative;
+  overflow: hidden;
+}
+.marked::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--marker-accent, var(--pen-blue));
+}
+
+/* Рабочая область в клетку — фон тетради */
+.paper-grid {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+/* Чернильная боковая панель */
+.ink-panel {
+  background: var(--ink-900);
+  color: #E9E9F2;
+  border-right: 1px solid var(--panel-edge);
+}
+
+/* Главный блок экрана: единственная тёмная (в тёмной теме — синяя)
+   поверхность на странице, задаёт «следующий шаг» */
+.hero-panel {
+  background: var(--hero-bg);
+  color: #FFFFFF;
+}
+
+/* ── Акценты ────────────────────────────────────────────────── */
+
+/* Жёлтый маркер под текстом — для подчёркивания на светлом фоне.
+   box-decoration-break: clone — чтобы при переносе каждая строка
+   получала свою полосу, а не одну на весь блок. */
+.highlighted {
+  background-image: linear-gradient(transparent 62%, var(--marker-yellow) 62%);
+  background-repeat: no-repeat;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  padding-inline: 0.1em;
+}
+
+/* Маркер поверх всей строки — для тёмных поверхностей, где подчёркивание
+   снизу оставило бы верх букв нечитаемым (тёмное по тёмному). */
+.marker-fill {
+  background: var(--marker-yellow);
+  color: var(--ink-900);
+  border-radius: 6px;
+  padding: 0.02em 0.16em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.brand-gradient {
+  background-image: linear-gradient(135deg, var(--pen-blue) 0%, var(--ink-700) 100%);
+}
+
+/* ── Движение ─────────────────────────────────────────────────
+   Сознательно скупо: отклик на действие — да, самопроизвольные
+   въезды каждого блока — нет, от них интерфейс выглядит шаблонным. */
+
+.lift {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-raised);
+}
+
+@keyframes fill-bar {
+  from {
+    width: 0%;
+  }
+}
+.animate-fill-bar {
+  animation: fill-bar 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Видимый фокус с клавиатуры — на тёмной панели тоже читается */
+:focus-visible {
+  outline: 2px solid var(--pen-blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ── Совместимость со старыми классами ───────────────────────
+   Пока не все экраны переписаны вручную, старые имена остаются
+   рабочими, но ведут себя уже по новой системе. */
+.hover-lift {
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-raised);
+}
+.cabinet-glow {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+/* Въезды блоков убраны намеренно — они и делали интерфейс шаблонным */
+.animate-fade-in-up {
+  animation: none;
+}
+.animate-gentle-bounce {
+  animation: none;
+}
+
+/* ── Поля ввода ───────────────────────────────────────────────
+   Нативные select выглядят по-разному в каждой ОС и в тёмной теме
+   остаются светлыми «кнопками» с объёмной стрелкой. Приводим их к
+   тому же нейтральному виду, что и остальные поля: один фон, одна
+   рамка, одна стрелка. Правило вне @layer — чтобы перебить
+   utility-классы, расставленные по формам раньше. */
+:root {
+  --field-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%234A4F72' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+}
+.dark {
+  --field-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23A9ADC8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+}
+
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-color: var(--surface);
+  background-image: var(--field-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  color: var(--foreground);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding-right: 2.1rem;
+  font: inherit;
+  line-height: 1.4;
+}
+
+select:hover {
+  border-color: rgba(59, 78, 219, 0.35);
+}
+
+/* В выпадающем списке стили задаёт ОС; задаём хотя бы цвета,
+   иначе в тёмной теме бывает белый текст на белом фоне. */
+select option {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+input,
+textarea {
+  background-color: var(--surface);
+  color: var(--foreground);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* Нативные иконки календаря/часов в тёмной теме чёрные на тёмном */
+.dark input[type="date"]::-webkit-calendar-picker-indicator,
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(1) opacity(0.65);
+}

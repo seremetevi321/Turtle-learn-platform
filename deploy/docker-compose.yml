@@ -1,0 +1,134 @@
+# Продакшен TurtleLearn на одном сервере: база, API, сайт, HTTPS и резервные копии.
+#
+#   cd deploy
+#   cp .env.example .env   # заполнить
+#   docker compose up -d --build
+#
+# Подробно — в deploy/README.md.
+name: turtlelearn
+
+x-db-url: &db_url postgresql://turtle:${POSTGRES_PASSWORD}@postgres:5432/turtle?schema=public
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: turtle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в deploy/.env}
+      POSTGRES_DB: turtle
+      TZ: Europe/Moscow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U turtle -d turtle"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Порт наружу не открываем: база доступна только контейнерам
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: *db_url
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Задайте JWT_ACCESS_SECRET в deploy/.env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Задайте JWT_REFRESH_SECRET в deploy/.env}
+      JWT_ACCESS_TTL: 15m
+      JWT_REFRESH_TTL: 7d
+      CORS_ORIGIN: https://${SITE_DOMAIN:?Задайте SITE_DOMAIN в deploy/.env}
+      APP_URL: https://${SITE_DOMAIN}
+      # API стоит за Caddy: лимиты частоты считают адрес клиента, а не прокси
+      TRUST_PROXY: "true"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SECURE: ${SMTP_SECURE:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN:?Задайте API_DOMAIN в deploy/.env}
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      # Витрину на главной сервер сайта берёт у API напрямую, минуя интернет
+      API_INTERNAL_URL: http://backend:4000
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Задайте ACME_EMAIL в deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Раз в сутки: дамп базы (храним 14 дней) и копия новых загруженных файлов
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: turtle
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: turtle
+      TZ: Europe/Moscow
+    volumes:
+      - ./backups:/backups
+      - uploads:/uploads:ro
+    entrypoint:
+      - sh
+      - -c
+      - |
+        mkdir -p /backups/db /backups/uploads
+        while true; do
+          stamp=$$(date +%Y-%m-%d_%H%M)
+          if pg_dump --no-owner | gzip > /backups/db/turtle-$$stamp.sql.gz.part; then
+            mv /backups/db/turtle-$$stamp.sql.gz.part /backups/db/turtle-$$stamp.sql.gz
+            echo "backup ok: turtle-$$stamp.sql.gz"
+          else
+            rm -f /backups/db/turtle-$$stamp.sql.gz.part
+            echo "backup FAILED"
+          fi
+          find /backups/db -name 'turtle-*.sql.gz' -mtime +14 -delete
+          # файлы не меняются после загрузки — копируем только новые
+          cp -an /uploads/. /backups/uploads/
+          sleep 86400
+        done
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

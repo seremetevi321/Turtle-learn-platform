@@ -1,0 +1,28 @@
+# База для разработки на своём компьютере: docker compose up -d
+# Продакшен-сборка (сайт, API, HTTPS, резервные копии) — в папке deploy/.
+#
+# Имя проекта закреплено: контейнер и том с данными называются одинаково,
+# из какой бы папки ни запускать (tutor-platform-postgres-1).
+name: tutor-platform
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: tutor_platform
+    # Только для этого компьютера: из локальной сети базу с паролем postgres не видно
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:

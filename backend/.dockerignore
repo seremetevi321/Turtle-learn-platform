@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-scripts
+coverage
+uploads
+.sandbox
+.env
+.env.*
+!.env.example
+*.log

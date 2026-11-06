@@ -1,0 +1,1461 @@
+-- Базовая миграция: схема TurtleLearn на момент перехода с `prisma db push`
+-- на миграции. Написана так, чтобы её можно было применить и к пустой базе,
+-- и к базе, которую раньше обновляли через db push: всё, что уже есть,
+-- пропускается, недостающее создаётся.
+
+-- Сообщения «уже существует, пропускаю» здесь ожидаемы — не показываем их
+SET client_min_messages = warning;
+
+
+DO $$ BEGIN
+  CREATE TYPE "Role" AS ENUM ('TEACHER', 'STUDENT', 'PARENT', 'ADMIN');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'TEACHER';
+
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'STUDENT';
+
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'PARENT';
+
+ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'ADMIN';
+
+DO $$ BEGIN
+  CREATE TYPE "TeacherStatus" AS ENUM ('PENDING', 'APPROVED', 'DISMISSED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "TeacherStatus" ADD VALUE IF NOT EXISTS 'PENDING';
+
+ALTER TYPE "TeacherStatus" ADD VALUE IF NOT EXISTS 'APPROVED';
+
+ALTER TYPE "TeacherStatus" ADD VALUE IF NOT EXISTS 'DISMISSED';
+
+DO $$ BEGIN
+  CREATE TYPE "PayType" AS ENUM ('FIXED', 'PERCENT');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "PayType" ADD VALUE IF NOT EXISTS 'FIXED';
+
+ALTER TYPE "PayType" ADD VALUE IF NOT EXISTS 'PERCENT';
+
+DO $$ BEGIN
+  CREATE TYPE "LinkStatus" AS ENUM ('ACTIVE', 'PAUSED', 'ARCHIVED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "LinkStatus" ADD VALUE IF NOT EXISTS 'ACTIVE';
+
+ALTER TYPE "LinkStatus" ADD VALUE IF NOT EXISTS 'PAUSED';
+
+ALTER TYPE "LinkStatus" ADD VALUE IF NOT EXISTS 'ARCHIVED';
+
+DO $$ BEGIN
+  CREATE TYPE "LessonStatus" AS ENUM ('SCHEDULED', 'COMPLETED', 'CANCELLED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "LessonStatus" ADD VALUE IF NOT EXISTS 'SCHEDULED';
+
+ALTER TYPE "LessonStatus" ADD VALUE IF NOT EXISTS 'COMPLETED';
+
+ALTER TYPE "LessonStatus" ADD VALUE IF NOT EXISTS 'CANCELLED';
+
+DO $$ BEGIN
+  CREATE TYPE "HomeworkStatus" AS ENUM ('ASSIGNED', 'SUBMITTED', 'CHECKED', 'OVERDUE');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "HomeworkStatus" ADD VALUE IF NOT EXISTS 'ASSIGNED';
+
+ALTER TYPE "HomeworkStatus" ADD VALUE IF NOT EXISTS 'SUBMITTED';
+
+ALTER TYPE "HomeworkStatus" ADD VALUE IF NOT EXISTS 'CHECKED';
+
+ALTER TYPE "HomeworkStatus" ADD VALUE IF NOT EXISTS 'OVERDUE';
+
+DO $$ BEGIN
+  CREATE TYPE "ConversationType" AS ENUM ('DIRECT', 'GROUP');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "ConversationType" ADD VALUE IF NOT EXISTS 'DIRECT';
+
+ALTER TYPE "ConversationType" ADD VALUE IF NOT EXISTS 'GROUP';
+
+DO $$ BEGIN
+  CREATE TYPE "SpecialWorkType" AS ENUM ('MOCK_EXAM', 'TEST', 'QUIZ');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "SpecialWorkType" ADD VALUE IF NOT EXISTS 'MOCK_EXAM';
+
+ALTER TYPE "SpecialWorkType" ADD VALUE IF NOT EXISTS 'TEST';
+
+ALTER TYPE "SpecialWorkType" ADD VALUE IF NOT EXISTS 'QUIZ';
+
+DO $$ BEGIN
+  CREATE TYPE "ScoreScale" AS ENUM ('POINTS_100', 'POINTS_5');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "ScoreScale" ADD VALUE IF NOT EXISTS 'POINTS_100';
+
+ALTER TYPE "ScoreScale" ADD VALUE IF NOT EXISTS 'POINTS_5';
+
+DO $$ BEGIN
+  CREATE TYPE "SpecialWorkStatus" AS ENUM ('ASSIGNED', 'SUBMITTED', 'CHECKED', 'OVERDUE');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "SpecialWorkStatus" ADD VALUE IF NOT EXISTS 'ASSIGNED';
+
+ALTER TYPE "SpecialWorkStatus" ADD VALUE IF NOT EXISTS 'SUBMITTED';
+
+ALTER TYPE "SpecialWorkStatus" ADD VALUE IF NOT EXISTS 'CHECKED';
+
+ALTER TYPE "SpecialWorkStatus" ADD VALUE IF NOT EXISTS 'OVERDUE';
+
+DO $$ BEGIN
+  CREATE TYPE "AnswerType" AS ENUM ('NUMBER', 'TEXT', 'DIGITS', 'DIGITS_ANY', 'NUMBER_LIST');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "AnswerType" ADD VALUE IF NOT EXISTS 'NUMBER';
+
+ALTER TYPE "AnswerType" ADD VALUE IF NOT EXISTS 'TEXT';
+
+ALTER TYPE "AnswerType" ADD VALUE IF NOT EXISTS 'DIGITS';
+
+ALTER TYPE "AnswerType" ADD VALUE IF NOT EXISTS 'DIGITS_ANY';
+
+ALTER TYPE "AnswerType" ADD VALUE IF NOT EXISTS 'NUMBER_LIST';
+
+DO $$ BEGIN
+  CREATE TYPE "TrainingStatus" AS ENUM ('ASSIGNED', 'SUBMITTED');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TYPE "TrainingStatus" ADD VALUE IF NOT EXISTS 'ASSIGNED';
+
+ALTER TYPE "TrainingStatus" ADD VALUE IF NOT EXISTS 'SUBMITTED';
+
+CREATE TABLE IF NOT EXISTS "User" (
+    "id" TEXT NOT NULL,
+    "email" TEXT,
+    "phone" TEXT,
+    "passwordHash" TEXT NOT NULL,
+    "role" "Role" NOT NULL,
+    "isAdmin" BOOLEAN NOT NULL DEFAULT false,
+    "lastSeenAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "email" TEXT;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "phone" TEXT;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "passwordHash" TEXT NOT NULL;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "role" "Role" NOT NULL;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "isAdmin" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "lastSeenAt" TIMESTAMP(3);
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "RefreshToken" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "family" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "revokedAt" TIMESTAMP(3),
+    "replacedById" TEXT,
+    "graceUsedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "RefreshToken_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "userId" TEXT NOT NULL;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "tokenHash" TEXT NOT NULL;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "family" TEXT NOT NULL;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "revokedAt" TIMESTAMP(3);
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "replacedById" TEXT;
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "graceUsedAt" TIMESTAMP(3);
+
+ALTER TABLE "RefreshToken" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "ParentProfile" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "fullName" TEXT NOT NULL,
+
+    CONSTRAINT "ParentProfile_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "ParentProfile" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "ParentProfile" ADD COLUMN IF NOT EXISTS "userId" TEXT NOT NULL;
+
+ALTER TABLE "ParentProfile" ADD COLUMN IF NOT EXISTS "fullName" TEXT NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "TeacherProfile" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "fullName" TEXT NOT NULL,
+    "bio" TEXT,
+    "subjects" TEXT[],
+    "avatarUrl" TEXT,
+    "isVerified" BOOLEAN NOT NULL DEFAULT false,
+    "timezone" TEXT NOT NULL DEFAULT 'Europe/Moscow',
+    "status" "TeacherStatus" NOT NULL DEFAULT 'APPROVED',
+    "approvedAt" TIMESTAMP(3),
+    "dismissedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TeacherProfile_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "userId" TEXT NOT NULL;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "fullName" TEXT NOT NULL;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "bio" TEXT;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "subjects" TEXT[];
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "isVerified" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "timezone" TEXT NOT NULL DEFAULT 'Europe/Moscow';
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "status" "TeacherStatus" NOT NULL DEFAULT 'APPROVED';
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "approvedAt" TIMESTAMP(3);
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "dismissedAt" TIMESTAMP(3);
+
+ALTER TABLE "TeacherProfile" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "StudentProfile" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT,
+    "fullName" TEXT NOT NULL,
+    "grade" TEXT,
+    "avatarUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "parentId" TEXT,
+
+    CONSTRAINT "StudentProfile_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "userId" TEXT;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "fullName" TEXT NOT NULL;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "grade" TEXT;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "avatarUrl" TEXT;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "StudentProfile" ADD COLUMN IF NOT EXISTS "parentId" TEXT;
+
+CREATE TABLE IF NOT EXISTS "Invite" (
+    "id" TEXT NOT NULL,
+    "code" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "usedAt" TIMESTAMP(3),
+    "usedById" TEXT,
+
+    CONSTRAINT "Invite_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "code" TEXT NOT NULL;
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "usedAt" TIMESTAMP(3);
+
+ALTER TABLE "Invite" ADD COLUMN IF NOT EXISTS "usedById" TEXT;
+
+CREATE TABLE IF NOT EXISTS "TeacherStudentLink" (
+    "id" TEXT NOT NULL,
+    "ratePerLesson" INTEGER,
+    "pricePerLesson" INTEGER,
+    "teacherPayType" "PayType",
+    "teacherPayValue" INTEGER,
+    "teacherId" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "status" "LinkStatus" NOT NULL DEFAULT 'ACTIVE',
+    "archivedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TeacherStudentLink_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "ratePerLesson" INTEGER;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "pricePerLesson" INTEGER;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "teacherPayType" "PayType";
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "teacherPayValue" INTEGER;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "status" "LinkStatus" NOT NULL DEFAULT 'ACTIVE';
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "archivedAt" TIMESTAMP(3);
+
+ALTER TABLE "TeacherStudentLink" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "RecurringSlot" (
+    "id" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "weekday" INTEGER NOT NULL,
+    "startMinutes" INTEGER NOT NULL,
+    "durationMinutes" INTEGER NOT NULL DEFAULT 60,
+    "subject" TEXT,
+    "meetingUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "RecurringSlot_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "weekday" INTEGER NOT NULL;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "startMinutes" INTEGER NOT NULL;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "durationMinutes" INTEGER NOT NULL DEFAULT 60;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "subject" TEXT;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "meetingUrl" TEXT;
+
+ALTER TABLE "RecurringSlot" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "TeacherNote" (
+    "id" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "text" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TeacherNote_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "TeacherNote" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "TeacherNote" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "TeacherNote" ADD COLUMN IF NOT EXISTS "text" TEXT NOT NULL;
+
+ALTER TABLE "TeacherNote" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "Lesson" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "startAt" TIMESTAMP(3) NOT NULL,
+    "endAt" TIMESTAMP(3) NOT NULL,
+    "status" "LessonStatus" NOT NULL DEFAULT 'SCHEDULED',
+    "subject" TEXT,
+    "attachments" TEXT[],
+    "meetingUrl" TEXT,
+    "paidAmount" INTEGER,
+    "paymentNote" TEXT,
+    "chargeAmount" INTEGER,
+    "teacherPayAmount" INTEGER,
+    "slotId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Lesson_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "startAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "endAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "status" "LessonStatus" NOT NULL DEFAULT 'SCHEDULED';
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "subject" TEXT;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "attachments" TEXT[];
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "meetingUrl" TEXT;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "paidAmount" INTEGER;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "paymentNote" TEXT;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "chargeAmount" INTEGER;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "teacherPayAmount" INTEGER;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "slotId" TEXT;
+
+ALTER TABLE "Lesson" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "Homework" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "lessonId" TEXT,
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "attachments" TEXT[],
+    "dueAt" TIMESTAMP(3),
+    "status" "HomeworkStatus" NOT NULL DEFAULT 'ASSIGNED',
+    "submissionText" TEXT,
+    "submissionFiles" TEXT[],
+    "submittedAt" TIMESTAMP(3),
+    "grade" TEXT,
+    "feedback" TEXT,
+    "checkedAt" TIMESTAMP(3),
+    "topics" TEXT[],
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Homework_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "lessonId" TEXT;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "description" TEXT;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "attachments" TEXT[];
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "dueAt" TIMESTAMP(3);
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "status" "HomeworkStatus" NOT NULL DEFAULT 'ASSIGNED';
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "submissionText" TEXT;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "submissionFiles" TEXT[];
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "submittedAt" TIMESTAMP(3);
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "grade" TEXT;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "feedback" TEXT;
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "checkedAt" TIMESTAMP(3);
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "topics" TEXT[];
+
+ALTER TABLE "Homework" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "FileLibraryItem" (
+    "id" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "fileUrl" TEXT NOT NULL,
+    "folder" TEXT,
+    "uploadedBy" "Role" NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "FileLibraryItem_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "fileUrl" TEXT NOT NULL;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "folder" TEXT;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "uploadedBy" "Role" NOT NULL;
+
+ALTER TABLE "FileLibraryItem" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "Upload" (
+    "name" TEXT NOT NULL,
+    "uploaderUserId" TEXT NOT NULL,
+    "originalName" TEXT NOT NULL,
+    "size" INTEGER NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Upload_pkey" PRIMARY KEY ("name")
+);
+
+ALTER TABLE "Upload" ADD COLUMN IF NOT EXISTS "name" TEXT NOT NULL;
+
+ALTER TABLE "Upload" ADD COLUMN IF NOT EXISTS "uploaderUserId" TEXT NOT NULL;
+
+ALTER TABLE "Upload" ADD COLUMN IF NOT EXISTS "originalName" TEXT NOT NULL;
+
+ALTER TABLE "Upload" ADD COLUMN IF NOT EXISTS "size" INTEGER NOT NULL;
+
+ALTER TABLE "Upload" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "VideoLesson" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT,
+    "videoUrl" TEXT NOT NULL,
+    "visibility" TEXT NOT NULL DEFAULT 'ALL',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "VideoLesson_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "description" TEXT;
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "videoUrl" TEXT NOT NULL;
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "visibility" TEXT NOT NULL DEFAULT 'ALL';
+
+ALTER TABLE "VideoLesson" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "Conversation" (
+    "id" TEXT NOT NULL,
+    "type" "ConversationType" NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "linkId" TEXT,
+    "title" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "lastMessageAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Conversation_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "type" "ConversationType" NOT NULL;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "linkId" TEXT;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "title" TEXT;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "Conversation" ADD COLUMN IF NOT EXISTS "lastMessageAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "ConversationMember" (
+    "id" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "role" "Role" NOT NULL,
+    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "leftAt" TIMESTAMP(3),
+    "lastReadAt" TIMESTAMP(3),
+
+    CONSTRAINT "ConversationMember_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "conversationId" TEXT NOT NULL;
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "userId" TEXT NOT NULL;
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "role" "Role" NOT NULL;
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "leftAt" TIMESTAMP(3);
+
+ALTER TABLE "ConversationMember" ADD COLUMN IF NOT EXISTS "lastReadAt" TIMESTAMP(3);
+
+CREATE TABLE IF NOT EXISTS "ChatMessage" (
+    "id" TEXT NOT NULL,
+    "conversationId" TEXT,
+    "senderUserId" TEXT,
+    "senderRole" "Role" NOT NULL,
+    "text" TEXT,
+    "attachmentUrl" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "linkId" TEXT,
+    "readAt" TIMESTAMP(3),
+
+    CONSTRAINT "ChatMessage_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "conversationId" TEXT;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "senderUserId" TEXT;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "senderRole" "Role" NOT NULL;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "text" TEXT;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "attachmentUrl" TEXT;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "linkId" TEXT;
+
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "readAt" TIMESTAMP(3);
+
+CREATE TABLE IF NOT EXISTS "Goal" (
+    "id" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "subject" TEXT,
+    "targetDate" TIMESTAMP(3),
+    "targetScore" INTEGER,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "Goal_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "subject" TEXT;
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "targetDate" TIMESTAMP(3);
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "targetScore" INTEGER;
+
+ALTER TABLE "Goal" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "GoalStep" (
+    "id" TEXT NOT NULL,
+    "goalId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "completed" BOOLEAN NOT NULL DEFAULT false,
+    "order" INTEGER NOT NULL DEFAULT 0,
+
+    CONSTRAINT "GoalStep_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "GoalStep" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "GoalStep" ADD COLUMN IF NOT EXISTS "goalId" TEXT NOT NULL;
+
+ALTER TABLE "GoalStep" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "GoalStep" ADD COLUMN IF NOT EXISTS "completed" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "GoalStep" ADD COLUMN IF NOT EXISTS "order" INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS "SpecialWork" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "lessonId" TEXT,
+    "type" "SpecialWorkType" NOT NULL,
+    "scale" "ScoreScale" NOT NULL,
+    "title" TEXT NOT NULL,
+    "subject" TEXT,
+    "description" TEXT,
+    "attachments" TEXT[],
+    "dueAt" TIMESTAMP(3),
+    "status" "SpecialWorkStatus" NOT NULL DEFAULT 'ASSIGNED',
+    "submissionText" TEXT,
+    "submissionFiles" TEXT[],
+    "submittedAt" TIMESTAMP(3),
+    "score" INTEGER,
+    "maxScore" INTEGER,
+    "feedback" TEXT,
+    "checkedAt" TIMESTAMP(3),
+    "topics" TEXT[],
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "SpecialWork_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "lessonId" TEXT;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "type" "SpecialWorkType" NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "scale" "ScoreScale" NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "subject" TEXT;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "description" TEXT;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "attachments" TEXT[];
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "dueAt" TIMESTAMP(3);
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "status" "SpecialWorkStatus" NOT NULL DEFAULT 'ASSIGNED';
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "submissionText" TEXT;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "submissionFiles" TEXT[];
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "submittedAt" TIMESTAMP(3);
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "score" INTEGER;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "maxScore" INTEGER;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "feedback" TEXT;
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "checkedAt" TIMESTAMP(3);
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "topics" TEXT[];
+
+ALTER TABLE "SpecialWork" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "WorkCriterion" (
+    "id" TEXT NOT NULL,
+    "specialWorkId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "maxPoints" INTEGER NOT NULL,
+    "awardedPoints" INTEGER,
+    "comment" TEXT,
+    "order" INTEGER NOT NULL DEFAULT 0,
+
+    CONSTRAINT "WorkCriterion_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "specialWorkId" TEXT NOT NULL;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "maxPoints" INTEGER NOT NULL;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "awardedPoints" INTEGER;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "comment" TEXT;
+
+ALTER TABLE "WorkCriterion" ADD COLUMN IF NOT EXISTS "order" INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS "ProgressSnapshot" (
+    "id" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "date" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "metric" TEXT NOT NULL,
+    "value" DOUBLE PRECISION NOT NULL,
+
+    CONSTRAINT "ProgressSnapshot_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "ProgressSnapshot" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "ProgressSnapshot" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "ProgressSnapshot" ADD COLUMN IF NOT EXISTS "date" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "ProgressSnapshot" ADD COLUMN IF NOT EXISTS "metric" TEXT NOT NULL;
+
+ALTER TABLE "ProgressSnapshot" ADD COLUMN IF NOT EXISTS "value" DOUBLE PRECISION NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "BankTask" (
+    "id" TEXT NOT NULL,
+    "ownerTeacherId" TEXT,
+    "examCode" TEXT NOT NULL,
+    "number" INTEGER NOT NULL,
+    "topic" TEXT,
+    "condition" TEXT NOT NULL,
+    "images" TEXT[],
+    "attachments" TEXT[],
+    "answer" TEXT NOT NULL,
+    "answerType" "AnswerType" NOT NULL,
+    "solution" TEXT,
+    "source" TEXT,
+    "prototype" TEXT,
+    "externalId" TEXT,
+    "archivedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "BankTask_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "ownerTeacherId" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "examCode" TEXT NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "number" INTEGER NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "topic" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "condition" TEXT NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "images" TEXT[];
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "attachments" TEXT[];
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "answer" TEXT NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "answerType" "AnswerType" NOT NULL;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "solution" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "source" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "prototype" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "externalId" TEXT;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "archivedAt" TIMESTAMP(3);
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "BankTask" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "Training" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "examCode" TEXT NOT NULL,
+    "dueAt" TIMESTAMP(3),
+    "status" "TrainingStatus" NOT NULL DEFAULT 'ASSIGNED',
+    "score" INTEGER,
+    "maxScore" INTEGER NOT NULL,
+    "submittedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "specialWorkId" TEXT,
+    "variantId" TEXT,
+
+    CONSTRAINT "Training_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "examCode" TEXT NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "dueAt" TIMESTAMP(3);
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "status" "TrainingStatus" NOT NULL DEFAULT 'ASSIGNED';
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "score" INTEGER;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "maxScore" INTEGER NOT NULL;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "submittedAt" TIMESTAMP(3);
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "specialWorkId" TEXT;
+
+ALTER TABLE "Training" ADD COLUMN IF NOT EXISTS "variantId" TEXT;
+
+CREATE TABLE IF NOT EXISTS "TrainingItem" (
+    "id" TEXT NOT NULL,
+    "trainingId" TEXT NOT NULL,
+    "taskId" TEXT NOT NULL,
+    "order" INTEGER NOT NULL,
+    "number" INTEGER NOT NULL,
+    "points" INTEGER NOT NULL DEFAULT 1,
+    "answer" TEXT,
+    "isCorrect" BOOLEAN,
+
+    CONSTRAINT "TrainingItem_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "trainingId" TEXT NOT NULL;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "taskId" TEXT NOT NULL;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "order" INTEGER NOT NULL;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "number" INTEGER NOT NULL;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "points" INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "answer" TEXT;
+
+ALTER TABLE "TrainingItem" ADD COLUMN IF NOT EXISTS "isCorrect" BOOLEAN;
+
+CREATE TABLE IF NOT EXISTS "MockVariant" (
+    "id" TEXT NOT NULL,
+    "authorId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "examCode" TEXT NOT NULL,
+    "isPublic" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "MockVariant_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "authorId" TEXT NOT NULL;
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "examCode" TEXT NOT NULL;
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "isPublic" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "MockVariant" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "MockVariantItem" (
+    "id" TEXT NOT NULL,
+    "variantId" TEXT NOT NULL,
+    "taskId" TEXT NOT NULL,
+    "order" INTEGER NOT NULL,
+
+    CONSTRAINT "MockVariantItem_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "MockVariantItem" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "MockVariantItem" ADD COLUMN IF NOT EXISTS "variantId" TEXT NOT NULL;
+
+ALTER TABLE "MockVariantItem" ADD COLUMN IF NOT EXISTS "taskId" TEXT NOT NULL;
+
+ALTER TABLE "MockVariantItem" ADD COLUMN IF NOT EXISTS "order" INTEGER NOT NULL;
+
+CREATE TABLE IF NOT EXISTS "StudentPayment" (
+    "id" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "amount" INTEGER NOT NULL,
+    "paidAt" TIMESTAMP(3) NOT NULL,
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "StudentPayment_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "amount" INTEGER NOT NULL;
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "paidAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "note" TEXT;
+
+ALTER TABLE "StudentPayment" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "TeacherPayout" (
+    "id" TEXT NOT NULL,
+    "teacherId" TEXT NOT NULL,
+    "amount" INTEGER NOT NULL,
+    "paidAt" TIMESTAMP(3) NOT NULL,
+    "note" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TeacherPayout_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "teacherId" TEXT NOT NULL;
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "amount" INTEGER NOT NULL;
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "paidAt" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "note" TEXT;
+
+ALTER TABLE "TeacherPayout" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "StudentCheckIn" (
+    "id" TEXT NOT NULL,
+    "studentId" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "weekStart" TIMESTAMP(3) NOT NULL,
+    "reportedLessons" INTEGER NOT NULL,
+    "rating" INTEGER,
+    "comment" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "StudentCheckIn_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "studentId" TEXT NOT NULL;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "weekStart" TIMESTAMP(3) NOT NULL;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "reportedLessons" INTEGER NOT NULL;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "rating" INTEGER;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "comment" TEXT;
+
+ALTER TABLE "StudentCheckIn" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS "Board" (
+    "id" TEXT NOT NULL,
+    "linkId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "isMain" BOOLEAN NOT NULL DEFAULT false,
+    "elements" JSONB NOT NULL DEFAULT '[]',
+    "files" JSONB NOT NULL DEFAULT '{}',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Board_pkey" PRIMARY KEY ("id")
+);
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "id" TEXT NOT NULL;
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "linkId" TEXT NOT NULL;
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "title" TEXT NOT NULL;
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "isMain" BOOLEAN NOT NULL DEFAULT false;
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "elements" JSONB NOT NULL DEFAULT '[]';
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "files" JSONB NOT NULL DEFAULT '{}';
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE "Board" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "User_phone_key" ON "User"("phone");
+
+CREATE INDEX IF NOT EXISTS "User_role_idx" ON "User"("role");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "RefreshToken_tokenHash_key" ON "RefreshToken"("tokenHash");
+
+CREATE INDEX IF NOT EXISTS "RefreshToken_userId_idx" ON "RefreshToken"("userId");
+
+CREATE INDEX IF NOT EXISTS "RefreshToken_family_idx" ON "RefreshToken"("family");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "ParentProfile_userId_key" ON "ParentProfile"("userId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "TeacherProfile_userId_key" ON "TeacherProfile"("userId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "StudentProfile_userId_key" ON "StudentProfile"("userId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "Invite_code_key" ON "Invite"("code");
+
+CREATE INDEX IF NOT EXISTS "Invite_teacherId_idx" ON "Invite"("teacherId");
+
+CREATE INDEX IF NOT EXISTS "TeacherStudentLink_teacherId_studentId_status_idx" ON "TeacherStudentLink"("teacherId", "studentId", "status");
+
+CREATE INDEX IF NOT EXISTS "TeacherStudentLink_studentId_idx" ON "TeacherStudentLink"("studentId");
+
+CREATE INDEX IF NOT EXISTS "TeacherStudentLink_teacherId_idx" ON "TeacherStudentLink"("teacherId");
+
+CREATE INDEX IF NOT EXISTS "RecurringSlot_linkId_idx" ON "RecurringSlot"("linkId");
+
+CREATE INDEX IF NOT EXISTS "TeacherNote_linkId_createdAt_idx" ON "TeacherNote"("linkId", "createdAt");
+
+CREATE INDEX IF NOT EXISTS "Lesson_teacherId_startAt_idx" ON "Lesson"("teacherId", "startAt");
+
+CREATE INDEX IF NOT EXISTS "Lesson_linkId_startAt_idx" ON "Lesson"("linkId", "startAt");
+
+CREATE INDEX IF NOT EXISTS "Lesson_slotId_idx" ON "Lesson"("slotId");
+
+CREATE INDEX IF NOT EXISTS "Homework_studentId_status_idx" ON "Homework"("studentId", "status");
+
+CREATE INDEX IF NOT EXISTS "Homework_teacherId_idx" ON "Homework"("teacherId");
+
+CREATE INDEX IF NOT EXISTS "Homework_lessonId_idx" ON "Homework"("lessonId");
+
+CREATE INDEX IF NOT EXISTS "FileLibraryItem_linkId_idx" ON "FileLibraryItem"("linkId");
+
+CREATE INDEX IF NOT EXISTS "Upload_uploaderUserId_idx" ON "Upload"("uploaderUserId");
+
+CREATE INDEX IF NOT EXISTS "VideoLesson_teacherId_idx" ON "VideoLesson"("teacherId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "Conversation_linkId_key" ON "Conversation"("linkId");
+
+CREATE INDEX IF NOT EXISTS "Conversation_teacherId_idx" ON "Conversation"("teacherId");
+
+CREATE INDEX IF NOT EXISTS "ConversationMember_userId_idx" ON "ConversationMember"("userId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "ConversationMember_conversationId_userId_key" ON "ConversationMember"("conversationId", "userId");
+
+CREATE INDEX IF NOT EXISTS "ChatMessage_conversationId_createdAt_idx" ON "ChatMessage"("conversationId", "createdAt");
+
+CREATE INDEX IF NOT EXISTS "ChatMessage_linkId_createdAt_idx" ON "ChatMessage"("linkId", "createdAt");
+
+CREATE INDEX IF NOT EXISTS "Goal_studentId_idx" ON "Goal"("studentId");
+
+CREATE INDEX IF NOT EXISTS "GoalStep_goalId_idx" ON "GoalStep"("goalId");
+
+CREATE INDEX IF NOT EXISTS "SpecialWork_studentId_status_idx" ON "SpecialWork"("studentId", "status");
+
+CREATE INDEX IF NOT EXISTS "SpecialWork_teacherId_idx" ON "SpecialWork"("teacherId");
+
+CREATE INDEX IF NOT EXISTS "SpecialWork_studentId_type_checkedAt_idx" ON "SpecialWork"("studentId", "type", "checkedAt");
+
+CREATE INDEX IF NOT EXISTS "SpecialWork_linkId_idx" ON "SpecialWork"("linkId");
+
+CREATE INDEX IF NOT EXISTS "SpecialWork_lessonId_idx" ON "SpecialWork"("lessonId");
+
+CREATE INDEX IF NOT EXISTS "WorkCriterion_specialWorkId_idx" ON "WorkCriterion"("specialWorkId");
+
+CREATE INDEX IF NOT EXISTS "ProgressSnapshot_studentId_metric_date_idx" ON "ProgressSnapshot"("studentId", "metric", "date");
+
+CREATE INDEX IF NOT EXISTS "BankTask_examCode_number_idx" ON "BankTask"("examCode", "number");
+
+CREATE INDEX IF NOT EXISTS "BankTask_ownerTeacherId_idx" ON "BankTask"("ownerTeacherId");
+
+CREATE INDEX IF NOT EXISTS "BankTask_externalId_idx" ON "BankTask"("externalId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "Training_specialWorkId_key" ON "Training"("specialWorkId");
+
+CREATE INDEX IF NOT EXISTS "Training_studentId_status_idx" ON "Training"("studentId", "status");
+
+CREATE INDEX IF NOT EXISTS "Training_teacherId_createdAt_idx" ON "Training"("teacherId", "createdAt");
+
+CREATE INDEX IF NOT EXISTS "Training_linkId_idx" ON "Training"("linkId");
+
+CREATE INDEX IF NOT EXISTS "TrainingItem_trainingId_idx" ON "TrainingItem"("trainingId");
+
+CREATE INDEX IF NOT EXISTS "TrainingItem_taskId_idx" ON "TrainingItem"("taskId");
+
+CREATE INDEX IF NOT EXISTS "MockVariant_examCode_isPublic_idx" ON "MockVariant"("examCode", "isPublic");
+
+CREATE INDEX IF NOT EXISTS "MockVariant_authorId_idx" ON "MockVariant"("authorId");
+
+CREATE INDEX IF NOT EXISTS "MockVariantItem_variantId_idx" ON "MockVariantItem"("variantId");
+
+CREATE INDEX IF NOT EXISTS "MockVariantItem_taskId_idx" ON "MockVariantItem"("taskId");
+
+CREATE INDEX IF NOT EXISTS "StudentPayment_studentId_paidAt_idx" ON "StudentPayment"("studentId", "paidAt");
+
+CREATE INDEX IF NOT EXISTS "TeacherPayout_teacherId_paidAt_idx" ON "TeacherPayout"("teacherId", "paidAt");
+
+CREATE INDEX IF NOT EXISTS "StudentCheckIn_studentId_idx" ON "StudentCheckIn"("studentId");
+
+CREATE UNIQUE INDEX IF NOT EXISTS "StudentCheckIn_linkId_weekStart_key" ON "StudentCheckIn"("linkId", "weekStart");
+
+CREATE INDEX IF NOT EXISTS "Board_linkId_idx" ON "Board"("linkId");
+
+DO $$ BEGIN
+  ALTER TABLE "RefreshToken" ADD CONSTRAINT "RefreshToken_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ParentProfile" ADD CONSTRAINT "ParentProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TeacherProfile" ADD CONSTRAINT "TeacherProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "StudentProfile" ADD CONSTRAINT "StudentProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "StudentProfile" ADD CONSTRAINT "StudentProfile_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "ParentProfile"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Invite" ADD CONSTRAINT "Invite_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TeacherStudentLink" ADD CONSTRAINT "TeacherStudentLink_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TeacherStudentLink" ADD CONSTRAINT "TeacherStudentLink_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "RecurringSlot" ADD CONSTRAINT "RecurringSlot_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TeacherNote" ADD CONSTRAINT "TeacherNote_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Lesson" ADD CONSTRAINT "Lesson_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Lesson" ADD CONSTRAINT "Lesson_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Lesson" ADD CONSTRAINT "Lesson_slotId_fkey" FOREIGN KEY ("slotId") REFERENCES "RecurringSlot"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Homework" ADD CONSTRAINT "Homework_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Homework" ADD CONSTRAINT "Homework_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Homework" ADD CONSTRAINT "Homework_lessonId_fkey" FOREIGN KEY ("lessonId") REFERENCES "Lesson"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "FileLibraryItem" ADD CONSTRAINT "FileLibraryItem_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Upload" ADD CONSTRAINT "Upload_uploaderUserId_fkey" FOREIGN KEY ("uploaderUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "VideoLesson" ADD CONSTRAINT "VideoLesson_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Conversation" ADD CONSTRAINT "Conversation_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Conversation" ADD CONSTRAINT "Conversation_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ConversationMember" ADD CONSTRAINT "ConversationMember_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ConversationMember" ADD CONSTRAINT "ConversationMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "Conversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_senderUserId_fkey" FOREIGN KEY ("senderUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Goal" ADD CONSTRAINT "Goal_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "GoalStep" ADD CONSTRAINT "GoalStep_goalId_fkey" FOREIGN KEY ("goalId") REFERENCES "Goal"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "SpecialWork" ADD CONSTRAINT "SpecialWork_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "SpecialWork" ADD CONSTRAINT "SpecialWork_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "SpecialWork" ADD CONSTRAINT "SpecialWork_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "SpecialWork" ADD CONSTRAINT "SpecialWork_lessonId_fkey" FOREIGN KEY ("lessonId") REFERENCES "Lesson"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "WorkCriterion" ADD CONSTRAINT "WorkCriterion_specialWorkId_fkey" FOREIGN KEY ("specialWorkId") REFERENCES "SpecialWork"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "ProgressSnapshot" ADD CONSTRAINT "ProgressSnapshot_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "BankTask" ADD CONSTRAINT "BankTask_ownerTeacherId_fkey" FOREIGN KEY ("ownerTeacherId") REFERENCES "TeacherProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Training" ADD CONSTRAINT "Training_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Training" ADD CONSTRAINT "Training_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Training" ADD CONSTRAINT "Training_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Training" ADD CONSTRAINT "Training_specialWorkId_fkey" FOREIGN KEY ("specialWorkId") REFERENCES "SpecialWork"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Training" ADD CONSTRAINT "Training_variantId_fkey" FOREIGN KEY ("variantId") REFERENCES "MockVariant"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TrainingItem" ADD CONSTRAINT "TrainingItem_trainingId_fkey" FOREIGN KEY ("trainingId") REFERENCES "Training"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TrainingItem" ADD CONSTRAINT "TrainingItem_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "BankTask"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "MockVariant" ADD CONSTRAINT "MockVariant_authorId_fkey" FOREIGN KEY ("authorId") REFERENCES "TeacherProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "MockVariantItem" ADD CONSTRAINT "MockVariantItem_variantId_fkey" FOREIGN KEY ("variantId") REFERENCES "MockVariant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "MockVariantItem" ADD CONSTRAINT "MockVariantItem_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "BankTask"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "StudentPayment" ADD CONSTRAINT "StudentPayment_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "TeacherPayout" ADD CONSTRAINT "TeacherPayout_teacherId_fkey" FOREIGN KEY ("teacherId") REFERENCES "TeacherProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "StudentCheckIn" ADD CONSTRAINT "StudentCheckIn_studentId_fkey" FOREIGN KEY ("studentId") REFERENCES "StudentProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "StudentCheckIn" ADD CONSTRAINT "StudentCheckIn_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "Board" ADD CONSTRAINT "Board_linkId_fkey" FOREIGN KEY ("linkId") REFERENCES "TeacherStudentLink"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;

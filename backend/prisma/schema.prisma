@@ -1,0 +1,849 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ──────────────────────────────────────────────
+// Пользователи и роли
+// ──────────────────────────────────────────────
+
+enum Role {
+  TEACHER
+  STUDENT
+  PARENT
+  ADMIN
+}
+
+enum TeacherStatus {
+  PENDING
+  APPROVED
+  DISMISSED
+}
+
+enum PayType {
+  FIXED   // рублей за занятие
+  PERCENT // процент от цены занятия
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String?  @unique
+  phone        String?  @unique
+  passwordHash String
+  role         Role
+  /// Руководитель: доступ к кабинету руководителя. Выдаётся только командой
+  /// `npm run make-admin -- почта` на сервере — не через почту в настройках:
+  /// почту при регистрации никто не подтверждает, и её мог бы занять чужой.
+  isAdmin      Boolean  @default(false)
+  /// Последний вход или обновление сессии — «активность» в кабинете руководителя
+  lastSeenAt   DateTime?
+  /// Почта подтверждена переходом по ссылке из письма
+  emailVerifiedAt DateTime?
+  /// Когда человек согласился с политикой обработки персональных данных
+  consentAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  teacherProfile TeacherProfile?
+  studentProfile StudentProfile?
+  parentProfile  ParentProfile?
+
+  refreshTokens       RefreshToken[]
+  emailTokens         EmailToken[]
+  uploads             Upload[]
+  conversationMembers ConversationMember[]
+  sentMessages        ChatMessage[]        @relation("MessageSender")
+
+  @@index([role])
+}
+
+/// Выданный refresh-токен. Храним не сам токен, а его хэш: утечка базы не
+/// даёт войти. Каждый обмен выдаёт новый токен и гасит старый (ротация);
+/// повторное предъявление погашенного токена — признак кражи, и тогда
+/// гасится вся цепочка сессии.
+model RefreshToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// sha256 от токена — сам токен в базе не лежит
+  tokenHash   String    @unique
+  /// Все токены одной сессии (от входа до выхода) делят family
+  family      String
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  /// Токен, на который этот был обменян. Заполнен — значит, уже использован.
+  replacedById String?
+  /// Окно терпимости для параллельных вкладок разрешает ровно одну
+  /// дополнительную выдачу — иначе украденный токен в этом окне давал бы
+  /// злоумышленнику свою незаметную цепочку
+  graceUsedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+  @@index([family])
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL   // подтвердить почту
+  RESET_PASSWORD // задать новый пароль
+}
+
+/// Одноразовая ссылка из письма. Как и с refresh-токенами, в базе лежит
+/// только хэш: утёкшая база не даёт сбросить чужой пароль.
+model EmailToken {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId, purpose])
+}
+
+// Родитель управляет одним или несколькими детьми (семейный аккаунт)
+model ParentProfile {
+  id       String  @id @default(cuid())
+  userId   String  @unique
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName String
+
+  children StudentProfile[]
+}
+
+model TeacherProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName    String
+  bio         String?
+  subjects    String[] // предметы преподавания
+  avatarUrl   String?
+  /// Часовой пояс преподавателя (IANA). По нему постоянное расписание
+  /// «вторник в 17:00» превращается в конкретные моменты времени —
+  /// без него время бралось из пояса сервера, а это обычно UTC.
+  timezone    String   @default("Europe/Moscow")
+  /// Допуск к работе. Новый преподаватель ждёт подтверждения руководителя;
+  /// уволенный не может войти. По умолчанию APPROVED — чтобы те, кто уже
+  /// работал до появления кабинета руководителя, не оказались заблокированы.
+  status      TeacherStatus @default(APPROVED)
+  approvedAt  DateTime?
+  dismissedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  links        TeacherStudentLink[]
+  lessons      Lesson[]
+  homeworks    Homework[]
+  videoLessons VideoLesson[]
+  specialWorks SpecialWork[]
+  invites      Invite[]
+  conversations Conversation[]
+  payouts      TeacherPayout[]
+  bankTasks    BankTask[]
+  trainings    Training[]
+  mockVariants MockVariant[]
+}
+
+model StudentProfile {
+  id        String   @id @default(cuid())
+  userId    String?  @unique // может отсутствовать, если ребёнок без своего логина
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fullName  String
+  grade     String? // класс/возраст
+  avatarUrl String?
+  createdAt DateTime @default(now())
+
+  parentId String?
+  parent   ParentProfile? @relation(fields: [parentId], references: [id])
+
+  links             TeacherStudentLink[]
+  homeworkSubmitted Homework[]           @relation("StudentHomework")
+  goals             Goal[]
+  specialWorks      SpecialWork[]
+  trainings         Training[]
+  payments          StudentPayment[]
+  checkIns          StudentCheckIn[]
+}
+
+// ──────────────────────────────────────────────
+// Связь учитель-ученик — центральная сущность
+// ──────────────────────────────────────────────
+
+// Приглашение: учитель выдаёт короткий код, ученик вводит его у себя и
+// связь создаётся сама — вместо копирования сырого id профиля из базы.
+model Invite {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+  usedById  String?
+
+  @@index([teacherId])
+}
+
+enum LinkStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED // сменили учителя — история сохраняется
+}
+
+model TeacherStudentLink {
+  id        String     @id @default(cuid())
+  /// Сколько преподаватель получает за одно занятие с этим учеником (в рублях).
+  /// Используется как сумма по умолчанию в финансовом разделе.
+  ratePerLesson Int?
+  /// Цены задаёт руководитель: сколько ученик платит за занятие и сколько
+  /// из этого получает преподаватель (суммой или процентом от цены)
+  pricePerLesson  Int?
+  teacherPayType  PayType?
+  teacherPayValue Int?
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id])
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+  status    LinkStatus @default(ACTIVE)
+  /// Когда связь отправили в архив (ученик ушёл или преподаватель завершил)
+  archivedAt DateTime?
+  createdAt DateTime   @default(now())
+
+  notes         TeacherNote[]
+  lessons       Lesson[]
+  recurringSlots RecurringSlot[]
+  fileLibrary   FileLibraryItem[]
+  chatMessages  ChatMessage[]
+  specialWorks  SpecialWork[]
+  trainings     Training[]
+  checkIns      StudentCheckIn[]
+  boards        Board[]
+  conversation  Conversation?
+
+  // Раньше здесь был @@unique([teacherId, studentId, status]): он запрещал
+  // второй ARCHIVED у той же пары, и повторный уход ученика падал с 500.
+  // «Не больше одной активной связи на пару» теперь держит транзакция с
+  // advisory-блокировкой при погашении инвайта (LinksService.redeemInvite).
+  @@index([teacherId, studentId, status])
+  @@index([studentId])
+  @@index([teacherId])
+}
+
+/// Постоянное недельное расписание пары: «каждый вторник в 17:00».
+/// Из слотов раскладываются обычные занятия на несколько недель вперёд,
+/// поэтому календарь, финансы и ДЗ работают с ними как с любыми другими.
+model RecurringSlot {
+  id        String   @id @default(cuid())
+  linkId    String
+  link      TeacherStudentLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  /// 1 — понедельник … 7 — воскресенье (ISO, чтобы не путаться с JS-воскресеньем)
+  weekday   Int
+  /// Минуты от полуночи: 17:00 → 1020. Храним так, чтобы не тащить часовой пояс.
+  startMinutes Int
+  durationMinutes Int @default(60)
+  subject   String?
+  meetingUrl String?
+  createdAt DateTime @default(now())
+
+  lessons   Lesson[]
+
+  @@index([linkId])
+}
+
+// Приватные заметки учителя по ученику (не видны ученику/родителю)
+model TeacherNote {
+  id        String   @id @default(cuid())
+  linkId    String
+  link      TeacherStudentLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([linkId, createdAt])
+}
+
+// ──────────────────────────────────────────────
+// Расписание
+// ──────────────────────────────────────────────
+
+enum LessonStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+model Lesson {
+  id          String       @id @default(cuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id])
+  linkId      String
+  link        TeacherStudentLink @relation(fields: [linkId], references: [id])
+  startAt     DateTime
+  endAt       DateTime
+  status      LessonStatus @default(SCHEDULED)
+  subject     String?
+  attachments String[]     // материалы к занятию, прикреплённые учителем
+  /// Ссылка на созвон (Zoom, Meet и т.п.) — ученик заходит по ней из расписания
+  meetingUrl  String?
+  /// Фактически полученная сумма за занятие. null — значит «как обычно»,
+  /// то есть берётся ставка из TeacherStudentLink.ratePerLesson.
+  paidAmount  Int?
+  paymentNote String?
+  /// Снимок цен на момент проведения: сколько стоило занятие ученику и
+  /// сколько за него положено преподавателю. Смена цен потом не меняет
+  /// уже проведённые занятия.
+  chargeAmount     Int?
+  teacherPayAmount Int?
+  /// Из какого постоянного слота разложен урок. Нужен, чтобы при удалении
+  /// слота убрать и его будущие уроки, а не оставлять «призраков» в календаре.
+  slotId      String?
+  slot        RecurringSlot? @relation(fields: [slotId], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+
+  homeworks    Homework[]
+  specialWorks SpecialWork[]
+
+  @@index([teacherId, startAt])
+  @@index([linkId, startAt])
+  @@index([slotId])
+}
+
+// ──────────────────────────────────────────────
+// Домашние задания
+// ──────────────────────────────────────────────
+
+enum HomeworkStatus {
+  ASSIGNED
+  SUBMITTED
+  CHECKED
+  OVERDUE
+}
+
+model Homework {
+  id          String         @id @default(cuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id])
+  studentId   String
+  student     StudentProfile @relation("StudentHomework", fields: [studentId], references: [id])
+  lessonId    String?
+  lesson      Lesson?        @relation(fields: [lessonId], references: [id])
+
+  title       String
+  description String?
+  attachments String[]       // URL файлов, прикреплённых учителем
+  dueAt       DateTime?
+  status      HomeworkStatus @default(ASSIGNED)
+
+  submissionText String?
+  submissionFiles String[]  // ответы ученика (файл/фото/текст/аудио)
+  submittedAt     DateTime?
+
+  grade    String?
+  feedback String?
+  checkedAt DateTime?
+
+  /// Темы задания — по ним считаются пробелы в статистике ученика
+  topics   String[]
+
+  createdAt DateTime @default(now())
+
+  @@index([studentId, status])
+  @@index([teacherId])
+  @@index([lessonId])
+}
+
+// ──────────────────────────────────────────────
+// Библиотека файлов (общая, учитель + ученик)
+// ──────────────────────────────────────────────
+
+model FileLibraryItem {
+  id          String   @id @default(cuid())
+  linkId      String
+  link        TeacherStudentLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  title       String
+  fileUrl     String
+  /// Папка внутри библиотеки пары: «Теория», «Пробники», «Домашние».
+  /// null — файл лежит в корне.
+  folder      String?
+  uploadedBy  Role     // TEACHER | STUDENT
+  createdAt   DateTime @default(now())
+
+  @@index([linkId])
+}
+
+/// Загруженный файл и его владелец. Прикрепить к работе, сообщению или
+/// материалу можно только свой файл: иначе, зная имя чужого файла (например,
+/// из старой ссылки), можно было бы вложить его куда-нибудь и получить к нему
+/// свежую подписанную ссылку.
+model Upload {
+  /// Имя файла на диске: <метка времени>-<uuid>.<расширение>
+  name           String   @id
+  uploaderUserId String
+  uploader       User     @relation(fields: [uploaderUserId], references: [id], onDelete: Cascade)
+  originalName   String
+  size           Int
+  createdAt      DateTime @default(now())
+
+  @@index([uploaderUserId])
+}
+
+// Видео-разборы на публичной странице учителя (не live, просто загруженное видео)
+model VideoLesson {
+  id         String   @id @default(cuid())
+  teacherId  String
+  teacher    TeacherProfile @relation(fields: [teacherId], references: [id])
+  title      String
+  description String?
+  videoUrl   String
+  visibility String   @default("ALL") // ALL — всем ученикам учителя, либо конкретный studentId
+  createdAt  DateTime @default(now())
+
+  @@index([teacherId])
+}
+
+// ──────────────────────────────────────────────
+// Чат учитель ↔ ученик
+// ──────────────────────────────────────────────
+
+enum ConversationType {
+  DIRECT // личный диалог пары учитель–ученик
+  GROUP  // группа: преподаватель и несколько его учеников
+}
+
+/// Беседа. Раньше сообщения висели прямо на паре учитель–ученик, и группу
+/// в такую модель не добавить: у группы нет одной пары. Теперь и личный
+/// диалог, и группа — это беседа с участниками.
+model Conversation {
+  id        String           @id @default(cuid())
+  type      ConversationType
+  /// Владелец: группы создаёт и ведёт преподаватель
+  teacherId String
+  teacher   TeacherProfile   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  /// Только у DIRECT: пара, которой принадлежит диалог (одна беседа на пару)
+  linkId    String?          @unique
+  link      TeacherStudentLink? @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  /// Название группы. У личного диалога не нужно — показываем имя собеседника.
+  title     String?
+  createdAt DateTime         @default(now())
+  /// Время последнего сообщения — по нему сортируется список бесед
+  lastMessageAt DateTime     @default(now())
+
+  members  ConversationMember[]
+  messages ChatMessage[]
+
+  @@index([teacherId])
+}
+
+/// Участник беседы. Прочитанность хранится здесь (lastReadAt), а не на
+/// сообщении: в группе у одного сообщения много читателей, и поле
+/// readAt на сообщении там теряет смысл.
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role
+  joinedAt       DateTime     @default(now())
+  /// Вышел или исключён: история остаётся, писать и получать новое — нет
+  leftAt         DateTime?
+  lastReadAt     DateTime?
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String    @id @default(cuid())
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// Кто написал. Раньше отправителя угадывали по senderRole, что работало
+  /// только в паре из двух человек — в группе учеников несколько.
+  senderUserId   String?
+  sender         User?     @relation("MessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+  senderRole     Role
+  text           String?
+  attachmentUrl  String?
+  createdAt      DateTime  @default(now())
+
+  /// Устарело: до появления бесед сообщение ссылалось прямо на пару.
+  /// Оставлено ради старой истории переписки; при старте
+  /// старые сообщения переносятся в беседы (ChatBackfillService).
+  linkId         String?
+  link           TeacherStudentLink? @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  /// Устарело: прочитанность теперь в ConversationMember.lastReadAt
+  readAt         DateTime?
+
+  @@index([conversationId, createdAt])
+  @@index([linkId, createdAt])
+}
+
+// ──────────────────────────────────────────────
+// Цели и шаги — ученик ставит себе цель и разбивает на шаги
+// ──────────────────────────────────────────────
+
+model Goal {
+  id        String     @id @default(cuid())
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  title     String
+  subject   String?
+  targetDate DateTime?
+  targetScore Int?     // желаемый балл (например, 85 для ЕГЭ) — сверяется с баллами пробников
+  createdAt DateTime   @default(now())
+
+  steps GoalStep[]
+
+  @@index([studentId])
+}
+
+model GoalStep {
+  id        String   @id @default(cuid())
+  goalId    String
+  goal      Goal     @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  title     String
+  completed Boolean  @default(false)
+  order     Int      @default(0)
+
+  @@index([goalId])
+}
+
+// ──────────────────────────────────────────────
+// Спецработы — пробники/контрольные/проверочные с балльной оценкой.
+// Отдельная от обычного ДЗ сущность: у неё есть тип, шкала баллов и итоговый
+// балл, из которого строятся достижения и график прогресса по пробникам.
+// ──────────────────────────────────────────────
+
+enum SpecialWorkType {
+  MOCK_EXAM  // пробник
+  TEST       // контрольная работа
+  QUIZ       // проверочная
+}
+
+enum ScoreScale {
+  POINTS_100
+  POINTS_5
+}
+
+enum SpecialWorkStatus {
+  ASSIGNED
+  SUBMITTED
+  CHECKED
+  OVERDUE
+}
+
+model SpecialWork {
+  id        String          @id @default(cuid())
+  teacherId String
+  teacher   TeacherProfile  @relation(fields: [teacherId], references: [id])
+  studentId String
+  student   StudentProfile  @relation(fields: [studentId], references: [id])
+  linkId    String
+  link      TeacherStudentLink @relation(fields: [linkId], references: [id])
+  lessonId  String?
+  lesson    Lesson?         @relation(fields: [lessonId], references: [id])
+
+  type        SpecialWorkType
+  scale       ScoreScale
+  title       String
+  subject     String?
+  description String?
+  attachments String[]        // файл(ы), прикреплённые учителем к работе
+  dueAt       DateTime?
+  status      SpecialWorkStatus @default(ASSIGNED)
+
+  submissionText  String?
+  submissionFiles String[]
+  submittedAt     DateTime?
+
+  score     Int?     // балл по выбранной шкале (0–100 или 0–5) либо сумма по критериям
+  /// Явный максимум работы. Нужен, когда баллы считаются по критериям и
+  /// их сумма не совпадает со шкалой (первичный балл ЕГЭ — это не 100).
+  /// null — максимум берётся из scale.
+  maxScore  Int?
+  feedback  String?
+  checkedAt DateTime?
+
+  /// Темы работы: «производная», «причастный оборот». По ним считаются
+  /// пробелы — темы, где средний процент ниже остальных.
+  topics    String[]
+
+  criteria  WorkCriterion[]
+
+  /// Пробник из банка: задания решаются на платформе и проверяются сами
+  training  Training?
+
+  createdAt DateTime @default(now())
+
+  @@index([studentId, status])
+  @@index([teacherId])
+  @@index([studentId, type, checkedAt])
+  @@index([linkId])
+  @@index([lessonId])
+}
+
+/// Критерий оценивания — как в бланках ОГЭ/ЕГЭ: К1, К2, К3…
+/// Итоговый балл работы складывается из баллов по критериям, поэтому
+/// ученик видит не одну цифру, а где именно он потерял балл.
+model WorkCriterion {
+  id            String      @id @default(cuid())
+  specialWorkId String
+  specialWork   SpecialWork @relation(fields: [specialWorkId], references: [id], onDelete: Cascade)
+  title         String
+  maxPoints     Int
+  /// null — критерий ещё не оценён
+  awardedPoints Int?
+  comment       String?
+  order         Int         @default(0)
+
+  @@index([specialWorkId])
+}
+
+// ──────────────────────────────────────────────
+// Банк заданий и тренировки с автопроверкой
+// ──────────────────────────────────────────────
+
+/// Как сравнивать ответ ученика с правильным
+enum AnswerType {
+  NUMBER      // число: «0,5» = «0.5» = «.5», «−3» = «-3»
+  TEXT        // слово или фраза: регистр, «ё» и лишние пробелы не важны
+  DIGITS      // последовательность цифр/букв по порядку: «132», разделители не важны
+  DIGITS_ANY  // набор цифр в любом порядке: «24» = «42»
+  NUMBER_LIST // несколько чисел по порядку через пробел: «12 345»
+}
+
+/// Задание банка. ownerTeacherId = null — базовый банк, его видят все
+/// преподаватели; иначе — личное задание преподавателя, видно только ему.
+model BankTask {
+  id             String          @id @default(cuid())
+  ownerTeacherId String?
+  owner          TeacherProfile? @relation(fields: [ownerTeacherId], references: [id], onDelete: Cascade)
+
+  /// Код экзамена из каталога (EGE_MATH_PROFILE, OGE_MATH, …)
+  examCode   String
+  /// Номер задания в КИМ
+  number     Int
+  topic      String?
+  /// Условие. Формулы — в LaTeX между $…$ (строчные) или $$…$$ (отдельной строкой)
+  condition  String
+  /// Картинки к условию — загруженные файлы
+  images     String[]
+  /// Файлы к заданию (информатика: txt, xlsx, csv…)
+  attachments String[]
+  /// Правильные ответы; несколько допустимых — через «|»
+  answer     String
+  answerType AnswerType
+  solution   String?
+  source     String?
+  /// Прототип: аналоги одной задачи с другими числами. В одну тренировку
+  /// стараемся не давать два аналога одного прототипа.
+  prototype  String?
+  /// Идентификатор из импортированной таблицы — чтобы повторный импорт не плодил дубли
+  externalId String?
+
+  /// Удалённое задание остаётся в уже выданных тренировках, но больше не выдаётся
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  items        TrainingItem[]
+  variantItems MockVariantItem[]
+
+  @@index([examCode, number])
+  @@index([ownerTeacherId])
+  @@index([externalId])
+}
+
+enum TrainingStatus {
+  ASSIGNED
+  SUBMITTED
+}
+
+/// Тренировка: набор заданий из банка, выданный ученику
+model Training {
+  id        String             @id @default(cuid())
+  teacherId String
+  teacher   TeacherProfile     @relation(fields: [teacherId], references: [id])
+  studentId String
+  student   StudentProfile     @relation(fields: [studentId], references: [id])
+  linkId    String
+  link      TeacherStudentLink @relation(fields: [linkId], references: [id])
+
+  title     String
+  examCode  String
+  dueAt     DateTime?
+  status    TrainingStatus     @default(ASSIGNED)
+
+  /// Сумма баллов за верные ответы и максимум — заполняются при сдаче
+  score       Int?
+  maxScore    Int
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  /// Пробник: тренировка — это решение спецработы-пробника. После сдачи
+  /// баллы по заданиям переносятся в её критерии.
+  specialWorkId String?      @unique
+  specialWork   SpecialWork? @relation(fields: [specialWorkId], references: [id], onDelete: Cascade)
+  /// Сохранённый вариант, из которого выдан пробник
+  variantId     String?
+  variant       MockVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+
+  items TrainingItem[]
+
+  @@index([studentId, status])
+  @@index([teacherId, createdAt])
+  @@index([linkId])
+}
+
+model TrainingItem {
+  id         String   @id @default(cuid())
+  trainingId String
+  training   Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)
+  taskId     String
+  task       BankTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  order      Int
+  /// Номер задания и баллы — снимок на момент выдачи
+  number     Int
+  points     Int      @default(1)
+
+  answer    String?
+  isCorrect Boolean?
+
+  @@index([trainingId])
+  @@index([taskId])
+}
+
+/// Сохранённый вариант пробника: набор заданий из банка. Его можно выдать
+/// любому числу учеников; публичный вариант видят и выдают коллеги.
+model MockVariant {
+  id        String         @id @default(cuid())
+  authorId  String
+  author    TeacherProfile @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  title     String
+  examCode  String
+  isPublic  Boolean        @default(false)
+  createdAt DateTime       @default(now())
+
+  items     MockVariantItem[]
+  trainings Training[]
+
+  @@index([examCode, isPublic])
+  @@index([authorId])
+}
+
+model MockVariantItem {
+  id        String      @id @default(cuid())
+  variantId String
+  variant   MockVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  taskId    String
+  task      BankTask    @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  order     Int
+
+  @@index([variantId])
+  @@index([taskId])
+}
+
+// ──────────────────────────────────────────────
+// Кабинет руководителя: деньги и контроль
+// ──────────────────────────────────────────────
+
+/// Оплата от ученика (деньги идут руководителю)
+model StudentPayment {
+  id        String         @id @default(cuid())
+  studentId String
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  amount    Int
+  paidAt    DateTime
+  note      String?
+  createdAt DateTime       @default(now())
+
+  @@index([studentId, paidAt])
+}
+
+/// Выплата преподавателю
+model TeacherPayout {
+  id        String         @id @default(cuid())
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  amount    Int
+  paidAt    DateTime
+  note      String?
+  createdAt DateTime       @default(now())
+
+  @@index([teacherId, paidAt])
+}
+
+/// Еженедельная сверка от ученика: сколько занятий было с преподавателем.
+/// Преподаватель её не видит. Расхождение с отмеченными занятиями — сигнал,
+/// что часть занятий идёт мимо платформы.
+model StudentCheckIn {
+  id              String             @id @default(cuid())
+  studentId       String
+  student         StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  linkId          String
+  link            TeacherStudentLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  /// Понедельник недели (00:00 по Москве), о которой отчёт
+  weekStart       DateTime
+  reportedLessons Int
+  /// Оценка занятий 1–5, по желанию
+  rating          Int?
+  comment         String?
+  createdAt       DateTime           @default(now())
+
+  @@unique([linkId, weekStart])
+  @@index([studentId])
+}
+
+// ──────────────────────────────────────────────
+// Онлайн-доска
+// ──────────────────────────────────────────────
+
+/// Доска пары преподаватель–ученик. Содержимое — элементы Excalidraw
+/// (линии, фигуры, текст) одним JSON; картинки лежат в /uploads, а в files
+/// хранятся только их адреса.
+model Board {
+  id        String             @id @default(cuid())
+  linkId    String
+  link      TeacherStudentLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  title     String
+  /// Постоянная «тетрадь» пары — открывается по умолчанию, её нельзя удалить
+  isMain    Boolean            @default(false)
+  elements  Json               @default("[]")
+  /// fileId → { url, mimeType }
+  files     Json               @default("{}")
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([linkId])
+}
+
+// ──────────────────────────────────────────────
+// Витрина на главной странице
+// ──────────────────────────────────────────────
+
+/// Карточка преподавателя на главной: её видят все до регистрации.
+/// Ведёт руководитель. К аккаунту не привязана — на витрине может быть
+/// и преподаватель, который ещё не зарегистрирован на платформе.
+model ShowcaseTeacher {
+  id          String   @id @default(cuid())
+  fullName    String
+  /// Фото — загруженный на платформу файл (/uploads/…)
+  photoUrl    String?
+  subjects    String[]
+  /// Строка под именем: «ЕГЭ и ОГЭ, 5 лет опыта»
+  headline    String?
+  description String
+  /// Порядок на главной: меньше — выше
+  position    Int      @default(0)
+  /// Скрытая карточка остаётся в кабинете, но не показывается на главной
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isPublished, position])
+}

@@ -1,0 +1,245 @@
+"use client";
+
+import { Fragment, useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Trash2 } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { StatTile } from "@/components/surfaces";
+import { Balance, MoneyForm, MonthSwitcher } from "@/components/admin-ui";
+import { adminApi, monthKey, rub, shortDate } from "@/lib/admin";
+
+export default function AdminFinancePage() {
+  const queryClient = useQueryClient();
+  const [cursor, setCursor] = useState(new Date());
+  const month = monthKey(cursor);
+  const { data: ledger } = useQuery({ queryKey: ["admin-ledger", month], queryFn: () => adminApi.ledger(month) });
+  const { data: records } = useQuery({ queryKey: ["admin-records", month], queryFn: () => adminApi.records(month) });
+  const [payTo, setPayTo] = useState<string | null>(null);
+  const [payFrom, setPayFrom] = useState<string | null>(null);
+
+  const refresh = () => {
+    for (const key of ["admin-ledger", "admin-records", "admin-overview", "admin-teachers", "admin-students"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  };
+  const removePayment = useMutation({ mutationFn: adminApi.removePayment, onSuccess: refresh });
+  const removePayout = useMutation({ mutationFn: adminApi.removePayout, onSuccess: refresh });
+  const t = ledger?.totals;
+
+  return (
+    <div>
+      <PageHeader
+        title="Финансы"
+        subtitle="Ученики платят вам, вы — репетиторам за проведённые занятия. Долги и задолженность считаются за всё время."
+        action={<MonthSwitcher cursor={cursor} onChange={setCursor} />}
+      />
+      <div className="space-y-6 px-6 pb-10 md:px-10">
+        {t && (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatTile value={rub(t.charged)} label="Стоимость занятий" hint={`${t.lessons} проведено`} tone="blue" />
+            <StatTile value={rub(t.received)} label="Получено от учеников" tone="green" />
+            <StatTile value={rub(t.accrued)} label="Начислено репетиторам" hint={`выплачено ${rub(t.paidOut)}`} />
+            <StatTile value={rub(t.margin)} label="Доход центра" tone="yellow" />
+          </div>
+        )}
+        {t && t.unpricedLessons > 0 && (
+          <p className="rounded-xl bg-[var(--marker-yellow)]/20 px-4 py-3 text-sm">
+            {t.unpricedLessons} занятий без цены — они посчитаны как 0 ₽. Укажите цены в профилях репетиторов.
+          </p>
+        )}
+
+        <section className="sheet p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display font-semibold">Репетиторы</h2>
+            {t && <span className="text-sm text-text-muted">вы должны всего: <b className="text-foreground">{rub(t.owedToTeachers)}</b></span>}
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="text-xs text-text-muted">
+                <tr>
+                  <th className="py-1.5 pr-3 font-semibold">Репетитор</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Занятий</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Начислено</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Выплачено</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Должны</th>
+                  <th className="py-1.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {ledger?.teachers.map((r) => (
+                  <Fragment key={r.teacherId}>
+                    <tr className="border-t border-border-subtle">
+                      <td className="py-2 pr-3">
+                        <Link href={`/admin/teachers/${r.teacherId}`} className="font-medium hover:text-primary">
+                          {r.name}
+                        </Link>
+                        {r.unpricedLessons > 0 && <span className="ml-2 text-xs text-warning">без цены: {r.unpricedLessons}</span>}
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{r.lessons}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{rub(r.accrued)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{rub(r.paidOut)}</td>
+                      <td className={`py-2 pr-3 text-right font-semibold tabular-nums ${r.owed > 0 ? "" : "text-text-muted"}`}>{rub(r.owed)}</td>
+                      <td className="py-2 text-right">
+                        <button
+                          onClick={() => setPayTo(payTo === r.teacherId ? null : r.teacherId)}
+                          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
+                        >
+                          Выплатить
+                        </button>
+                      </td>
+                    </tr>
+                    {payTo === r.teacherId && (
+                      <tr>
+                        <td colSpan={6} className="pb-3">
+                          <MoneyForm
+                            submitLabel="Записать выплату"
+                            defaultAmount={r.owed}
+                            onSubmit={async (data) => {
+                              await adminApi.addPayout({ teacherId: r.teacherId, ...data });
+                              setPayTo(null);
+                              refresh();
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {ledger && ledger.teachers.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-4 text-center text-text-muted">
+                      В этом месяце начислений нет.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="sheet p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display font-semibold">Ученики</h2>
+            {t && <span className="text-sm text-text-muted">долги учеников: <b className="text-danger">{rub(t.studentDebt)}</b></span>}
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="text-xs text-text-muted">
+                <tr>
+                  <th className="py-1.5 pr-3 font-semibold">Ученик</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Занятий</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">На сумму</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Оплачено</th>
+                  <th className="py-1.5 pr-3 text-right font-semibold">Баланс</th>
+                  <th className="py-1.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {ledger?.students.map((r) => (
+                  <Fragment key={r.studentId}>
+                    <tr className="border-t border-border-subtle">
+                      <td className="py-2 pr-3">
+                        <Link href={`/admin/students/${r.studentId}`} className="font-medium hover:text-primary">
+                          {r.name}
+                        </Link>
+                      </td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{r.lessons}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{rub(r.charged)}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums">{rub(r.paid)}</td>
+                      <td className="py-2 pr-3 text-right">
+                        <Balance value={r.balance} />
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          onClick={() => setPayFrom(payFrom === r.studentId ? null : r.studentId)}
+                          className="rounded-lg px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/10"
+                        >
+                          Внести оплату
+                        </button>
+                      </td>
+                    </tr>
+                    {payFrom === r.studentId && (
+                      <tr>
+                        <td colSpan={6} className="pb-3">
+                          <MoneyForm
+                            submitLabel="Внести оплату"
+                            defaultAmount={r.balance < 0 ? -r.balance : undefined}
+                            onSubmit={async (data) => {
+                              await adminApi.addPayment({ studentId: r.studentId, ...data });
+                              setPayFrom(null);
+                              refresh();
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {ledger && ledger.students.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-4 text-center text-text-muted">
+                      В этом месяце занятий и оплат нет.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-text-muted">
+            Оплату от ученика, которого нет в списке за этот месяц, можно внести в его профиле в разделе «Ученики».
+          </p>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+          <section className="sheet p-5">
+            <h2 className="font-display font-semibold">Оплаты учеников за месяц</h2>
+            <ul className="mt-3 divide-y divide-border-subtle text-sm">
+              {records?.payments.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 py-2">
+                  <span className="w-16 shrink-0 tabular-nums text-text-muted">{shortDate(p.paidAt)}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.student.fullName}
+                    {p.note && <span className="text-text-muted">, {p.note}</span>}
+                  </span>
+                  <span className="font-semibold tabular-nums">{rub(p.amount)}</span>
+                  <button
+                    onClick={() => window.confirm("Удалить запись об оплате?") && removePayment.mutate(p.id)}
+                    aria-label="Удалить оплату"
+                    className="grid h-7 w-7 place-items-center rounded-lg text-text-muted hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </li>
+              ))}
+              {records?.payments.length === 0 && <li className="py-2 text-text-muted">Оплат не было.</li>}
+            </ul>
+          </section>
+          <section className="sheet p-5">
+            <h2 className="font-display font-semibold">Выплаты репетиторам за месяц</h2>
+            <ul className="mt-3 divide-y divide-border-subtle text-sm">
+              {records?.payouts.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 py-2">
+                  <span className="w-16 shrink-0 tabular-nums text-text-muted">{shortDate(p.paidAt)}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {p.teacher.fullName}
+                    {p.note && <span className="text-text-muted">, {p.note}</span>}
+                  </span>
+                  <span className="font-semibold tabular-nums">{rub(p.amount)}</span>
+                  <button
+                    onClick={() => window.confirm("Удалить запись о выплате?") && removePayout.mutate(p.id)}
+                    aria-label="Удалить выплату"
+                    className="grid h-7 w-7 place-items-center rounded-lg text-text-muted hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </li>
+              ))}
+              {records?.payouts.length === 0 && <li className="py-2 text-text-muted">Выплат не было.</li>}
+            </ul>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

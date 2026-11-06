@@ -1,0 +1,203 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { LogOut, Menu, Moon, Sun, X, type LucideIcon } from "lucide-react";
+import { Logo } from "@/components/logo";
+import { NotificationsBell } from "@/components/notifications-bell";
+import { useAuthStore } from "@/lib/store";
+import { signOut } from "@/lib/api";
+import { closeChatSocket } from "@/lib/chat-socket";
+import { Avatar } from "@/components/avatar";
+import { EmailVerifyBanner } from "@/components/email-verify-banner";
+import { useMe } from "@/lib/use-me";
+import { useTheme } from "@/lib/use-theme";
+
+/** На телефоне внизу помещается четыре раздела и кнопка «Ещё» */
+const MOBILE_VISIBLE = 4;
+
+export interface NavItem {
+  href: string;
+  label: string;
+  /** Короткая подпись для нижней панели на телефоне */
+  short?: string;
+  icon: LucideIcon;
+}
+
+export function CabinetShell({
+  navItems,
+  roleLabel,
+  subtitle,
+  children,
+}: {
+  navItems: NavItem[];
+  roleLabel: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const user = useAuthStore((s) => s.user);
+  const me = useMe(!!user);
+  const { isDark, toggle } = useTheme();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const logout = () => {
+    closeChatSocket();
+    void signOut().then(() => router.replace("/login"));
+  };
+  // Активен самый длинный подходящий пункт: «/admin» не горит на «/admin/teachers»
+  const activeHref = navItems
+    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
+  return (
+    <div className="flex-1 flex flex-col md:flex-row">
+      {/* Чернильная панель: инструмент визуально отделён от рабочего поля */}
+      <aside className="ink-panel hidden md:flex md:w-[264px] shrink-0 flex-col">
+        <Link href="/" className="flex items-center px-5 pt-6 pb-1">
+          <Logo height={56} onDark />
+        </Link>
+
+        <p className="px-6 pt-5 pb-2 text-xs font-semibold text-white/40">{roleLabel}</p>
+
+        <nav className="flex-1 px-3 space-y-0.5">
+          {navItems.map((item) => {
+            const active = item.href === activeHref;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors ${
+                  active
+                    ? "bg-white/10 font-semibold text-white"
+                    : "text-white/65 hover:bg-white/[0.06] hover:text-white"
+                }`}
+              >
+                {/* Маркерная засечка у активного пункта вместо сплошной заливки */}
+                {active && (
+                  <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r bg-[var(--marker-yellow)]" />
+                )}
+                <Icon size={18} strokeWidth={2} />
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {user && (
+          <div className="m-3 flex items-center gap-3 rounded-2xl bg-white/[0.07] p-3">
+            <Avatar url={me?.avatarUrl} seed={user.id} size={40} className="bg-white/10" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-white">{me?.fullName ?? user.email}</p>
+              <p className="truncate text-xs text-white/50">{subtitle ?? (me?.fullName ? user.email : "")}</p>
+            </div>
+            <button
+              onClick={logout}
+              aria-label="Выйти"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white/50 transition-colors hover:bg-white/10 hover:text-[var(--pen-red)]"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+        )}
+      </aside>
+
+      <div className="paper-grid flex-1 flex flex-col pb-16 md:pb-0">
+        <header className="flex items-center gap-3 border-b border-border-subtle bg-surface/80 px-4 py-3 backdrop-blur-sm md:px-8">
+          <Logo height={32} className="md:hidden" />
+          <div className="flex-1" />
+          <NotificationsBell />
+          <button
+            onClick={toggle}
+            aria-label={isDark ? "Включить светлую тему" : "Включить тёмную тему"}
+            className="grid h-10 w-10 place-items-center rounded-xl transition-colors hover:bg-surface-muted"
+          >
+            {isDark ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+        </header>
+        <EmailVerifyBanner me={me} />
+
+        <div className="flex-1">{children}</div>
+      </div>
+
+      {/* Мобильная панель — тоже чернильная, чтобы чувство «инструмента» сохранялось.
+          Разделов больше, чем помещается, поэтому остальные — под «Ещё» */}
+      <nav className="ink-panel fixed inset-x-0 bottom-0 z-20 flex pb-[env(safe-area-inset-bottom)] md:hidden">
+        {navItems.slice(0, MOBILE_VISIBLE).map((item) => {
+          const active = item.href === activeHref;
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
+                active ? "text-[var(--marker-yellow)]" : "text-white/55"
+              }`}
+            >
+              <Icon size={20} />
+              <span className="max-w-full truncate px-1">{item.short ?? item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          onClick={() => setMoreOpen(true)}
+          aria-expanded={moreOpen}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
+            navItems.slice(MOBILE_VISIBLE).some((i) => i.href === activeHref)
+              ? "text-[var(--marker-yellow)]"
+              : "text-white/55"
+          }`}
+        >
+          <Menu size={20} />
+          Ещё
+        </button>
+      </nav>
+
+      {moreOpen && (
+        <div className="fixed inset-0 z-30 md:hidden" role="dialog" aria-modal="true" aria-label="Все разделы">
+          <button className="absolute inset-0 bg-black/40" aria-label="Закрыть" onClick={() => setMoreOpen(false)} />
+          <div className="ink-panel absolute inset-x-0 bottom-0 rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4">
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-semibold text-white">{me?.fullName ?? user?.email}</p>
+              <button
+                onClick={() => setMoreOpen(false)}
+                aria-label="Закрыть"
+                className="grid h-9 w-9 place-items-center rounded-xl text-white/60 hover:bg-white/10"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {navItems.slice(MOBILE_VISIBLE).map((item) => {
+                const active = item.href === activeHref;
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMoreOpen(false)}
+                    className={`flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-xs font-medium ${
+                      active ? "bg-white/10 text-[var(--marker-yellow)]" : "text-white/75 hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <Icon size={20} />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+            <button
+              onClick={logout}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/[0.06] py-3 text-sm font-semibold text-white/75 hover:text-[var(--pen-red)]"
+            >
+              <LogOut size={16} /> Выйти из аккаунта
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

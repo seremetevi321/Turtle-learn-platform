@@ -1,0 +1,15 @@
+node_modules/
+.next/
+dist/
+dist-scripts/
+coverage/
+*.log
+.env
+.env.local
+# Загруженные пользователями файлы — данные, не код
+backend/uploads/
+.DS_Store
+# Резервные копии базы на сервере
+deploy/backups/
+deploy/.env
+*.tsbuildinfo

@@ -1,9 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, ChevronDown, Loader2, X } from "lucide-react";
+import { useAuthStore } from "@/lib/store";
 import { Turtle } from "@/components/turtle";
 import { TaskBody } from "@/components/task-body";
 import { MathText } from "@/components/math-text";
@@ -18,7 +19,11 @@ import {
 export default function StudentTrainingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const queryClient = useQueryClient();
-  const { data: training, isLoading, error } = useQuery({
+  const {
+    data: training,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ["student-training", id],
     queryFn: () => trainingsApi.studentGet(id),
   });
@@ -26,9 +31,7 @@ export default function StudentTrainingPage({ params }: { params: Promise<{ id: 
   if (isLoading) return <p className="px-6 pt-8 text-sm text-text-muted md:px-10">Загружаем…</p>;
   if (error || !training) {
     return (
-      <p className="px-6 pt-8 text-sm text-danger md:px-10">
-        {apiError(error, "Тренировка не найдена")}
-      </p>
+      <p className="px-6 pt-8 text-sm text-danger md:px-10">{apiError(error, "Тренировка не найдена")}</p>
     );
   }
 
@@ -36,19 +39,32 @@ export default function StudentTrainingPage({ params }: { params: Promise<{ id: 
     <div>
       <div className="px-6 pt-6 md:px-10">
         <Link
-          href={training.specialWorkId ? "/student/special-work" : "/student/trainings"}
+          href={
+            training.homeworkId
+              ? "/student/homework"
+              : training.specialWorkId
+                ? "/student/special-work"
+                : "/student/trainings"
+          }
           className="inline-flex items-center gap-1.5 text-sm font-medium text-text-muted transition-colors hover:text-primary"
         >
-          <ArrowLeft size={15} /> {training.specialWorkId ? "Спецработы" : "Все тренировки"}
+          <ArrowLeft size={15} />{" "}
+          {training.homeworkId
+            ? "Домашние задания"
+            : training.specialWorkId
+              ? "Спецработы"
+              : "Все тренировки"}
         </Link>
       </div>
       {training.status === "SUBMITTED" ? (
         <Results training={training} />
       ) : (
         <Solver
+          key={id}
           training={training}
           onSubmitted={(result) => {
             queryClient.setQueryData(["student-training", id], result);
+            void queryClient.invalidateQueries({ queryKey: ["student-homework"] });
             void queryClient.invalidateQueries({ queryKey: ["student-trainings"] });
             void queryClient.invalidateQueries({ queryKey: ["student-training-stats"] });
             void queryClient.invalidateQueries({ queryKey: ["student-special-work"] });
@@ -131,51 +147,83 @@ function Solver({
   training: StudentTraining;
   onSubmitted: (result: StudentTraining) => void;
 }) {
-  const [answers, setAnswers] = useState<Record<string, string>>(() =>
-    Object.fromEntries(training.items.map((i) => [i.id, i.answer ?? ""])),
+  const queryClient = useQueryClient();
+  const id = training.id;
+  const owner = useAuthStore((s) => s.user?.id);
+  const draftKey = useMemo(() => ["training-draft", id], [id]);
+  type Changes = Record<string, string>;
+  // Черновик живёт в кэше сессии и переживает быстрый переход к списку и обратно.
+  const { data: pending } = useQuery<Changes>({
+    queryKey: draftKey,
+    enabled: false,
+    initialData: {},
+  });
+  const answers: Changes = Object.fromEntries(
+    training.items.map((item) => [item.id, pending[item.id] ?? item.answer ?? ""]),
   );
-  /** Изменённые, но ещё не сохранённые ответы */
-  const [pending, setPending] = useState<Record<string, string>>({});
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [confirming, setConfirming] = useState(false);
-
-  // Черновик сохраняется сам через секунду после ввода: закрыл вкладку —
-  // ответы не пропали
-  useEffect(() => {
-    const batch = Object.entries(pending);
-    if (batch.length === 0) return;
-    const timer = setTimeout(async () => {
-      setPending({});
-      setSaveState("saving");
-      try {
-        await trainingsApi.saveAnswers(
-          training.id,
-          batch.map(([itemId, answer]) => ({ itemId, answer })),
-        );
-        setSaveState("saved");
-      } catch {
-        setSaveState("error");
-        // Вернуть в очередь то, что не перезаписали новым вводом
-        setPending((prev) => ({ ...Object.fromEntries(batch), ...prev }));
-      }
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [pending, training.id]);
+  const { mutate: save, status } = useMutation({
+    mutationKey: draftKey,
+    scope: { id: "save-" + id },
+    mutationFn: async (batch: Changes) => {
+      if (!owner || owner !== useAuthStore.getState().user?.id) throw new Error("Сессия изменена");
+      await trainingsApi.saveAnswers(
+        id,
+        Object.entries(batch).map(([itemId, answer]) => ({ itemId, answer })),
+      );
+    },
+    onSuccess: (_, batch) => {
+      queryClient.setQueryData<StudentTraining>(["student-training", id], (old) =>
+        !old || old.status === "SUBMITTED"
+          ? old
+          : {
+              ...old,
+              items: old.items.map((item) => (item.id in batch ? { ...item, answer: batch[item.id] } : item)),
+            },
+      );
+      // Пока запрос шёл, ученик мог поправить тот же ответ.
+      queryClient.setQueryData<Changes>(draftKey, (current = {}) =>
+        Object.fromEntries(Object.entries(current).filter(([key, value]) => batch[key] !== value)),
+      );
+    },
+  });
+  const saveState = status === "pending" ? "saving" : status === "success" ? "saved" : status;
 
   const change = (itemId: string, value: string) => {
-    setAnswers((prev) => ({ ...prev, [itemId]: value }));
-    setPending((prev) => ({ ...prev, [itemId]: value }));
+    queryClient.setQueryData<Changes>(draftKey, (old) => ({ ...old, [itemId]: value }));
   };
 
   const submit = useMutation({
-    onMutate: () => setPending({}),
     mutationFn: () =>
       trainingsApi.submit(
         training.id,
         training.items.map((i) => ({ itemId: i.id, answer: answers[i.id] ?? "" })),
       ),
-    onSuccess: onSubmitted,
+    onSuccess: (result) => {
+      onSubmitted(result);
+      queryClient.setQueryData(draftKey, {});
+    },
   });
+
+  useEffect(() => {
+    if (!Object.keys(pending).length || submit.isPending || status === "pending") return;
+    const timer = setTimeout(() => save(pending), status === "error" ? 5000 : 800);
+    return () => clearTimeout(timer);
+  }, [pending, save, status, submit.isPending]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (Object.keys(queryClient.getQueryData<Changes>(draftKey) ?? {}).length) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      const batch = queryClient.getQueryData<Changes>(draftKey);
+      if (!batch || !Object.keys(batch).length || owner !== useAuthStore.getState().user?.id) return;
+      const inflight = queryClient.getMutationCache().findAll({ mutationKey: draftKey, status: "pending" });
+      if (!inflight.some((entry) => entry.state.variables === batch)) save(batch);
+    };
+  }, [queryClient, draftKey, owner, save]);
 
   const unanswered = training.items.filter((i) => !answers[i.id]?.trim()).length;
 
@@ -184,22 +232,42 @@ function Solver({
       <Header training={training}>
         <span className="text-xs text-text-muted" aria-live="polite">
           {saveState === "saving" && "Сохраняем…"}
-          {saveState === "saved" && "Ответы сохранены"}
+          {Object.keys(pending).length > 0 &&
+            saveState !== "error" &&
+            saveState !== "saving" &&
+            "Есть несохранённые ответы"}
+          {saveState === "saved" && !Object.keys(pending).length && "Ответы сохранены"}
           {saveState === "error" && <span className="text-danger">Не сохранилось — повторим</span>}
         </span>
       </Header>
 
       <div className="space-y-4 px-6 pb-10 md:px-10">
         <div className="sheet sticky top-2 z-10 p-3">
-          <AnswerSheet items={training.items} answers={answers} />
+          <div className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold">
+            <span>
+              Заполнено {training.items.length - unanswered} из {training.items.length}
+            </span>
+            {unanswered > 0 && (
+              <a
+                className="text-primary"
+                href={`#task-${training.items.find((i) => !answers[i.id]?.trim())?.id}`}
+              >
+                К первому пропуску ↓
+              </a>
+            )}
+          </div>
+          <div className="max-h-24 overflow-y-auto">
+            <AnswerSheet items={training.items} answers={answers} />
+          </div>
         </div>
 
         <p className="text-sm text-text-muted">
-          {training.specialWorkId ? "Это пробник: решайте как на экзамене. " : ""}Ответы проверятся сразу после сдачи — тогда же появятся правильные ответы и решения. Сдать можно один раз.
+          {training.specialWorkId ? "Это пробник: решайте как на экзамене. " : ""}Ответы проверятся сразу
+          после сдачи — тогда же появятся правильные ответы и решения. Сдать можно один раз.
         </p>
 
         {training.items.map((item, i) => (
-          <article key={item.id} id={`task-${item.id}`} className="sheet scroll-mt-28 p-5">
+          <article key={item.id} id={`task-${item.id}`} className="sheet scroll-mt-44 p-5">
             <header className="flex items-center gap-3">
               <span className="grid h-9 min-w-9 place-items-center rounded-full border-2 border-primary px-1 font-display text-sm font-extrabold text-primary">
                 {i + 1}
@@ -214,6 +282,7 @@ function Solver({
             {item.task && (
               <div className="mt-3">
                 <TaskBody
+                  diagram={item.task.diagram}
                   condition={item.task.condition}
                   images={item.task.images}
                   attachments={item.task.attachments}
@@ -224,6 +293,8 @@ function Solver({
               <span className="text-xs font-semibold text-text-muted">Ответ</span>
               {item.task?.answerType === "NUMBER_LIST" ? (
                 <textarea
+                  disabled={submit.isPending}
+                  aria-label={`Ответ на задание ${i + 1}`}
                   value={answers[item.id] ?? ""}
                   onChange={(e) => change(item.id, e.target.value)}
                   rows={2}
@@ -232,6 +303,8 @@ function Solver({
                 />
               ) : (
                 <input
+                  disabled={submit.isPending}
+                  aria-label={`Ответ на задание ${i + 1}`}
                   value={answers[item.id] ?? ""}
                   onChange={(e) => change(item.id, e.target.value)}
                   maxLength={500}
@@ -240,7 +313,9 @@ function Solver({
                 />
               )}
               {item.task && (
-                <span className="mt-1 block text-xs text-text-muted">{ANSWER_INPUT_HINT[item.task.answerType]}</span>
+                <span className="mt-1 block text-xs text-text-muted">
+                  {ANSWER_INPUT_HINT[item.task.answerType]}
+                </span>
               )}
             </label>
           </article>
@@ -291,7 +366,9 @@ function Solver({
               </button>
             </>
           )}
-          {submit.isError && <p className="w-full text-sm text-danger">{apiError(submit.error, "Не удалось сдать")}</p>}
+          {submit.isError && (
+            <p className="w-full text-sm text-danger">{apiError(submit.error, "Не удалось сдать")}</p>
+          )}
         </div>
       </div>
     </>
@@ -364,7 +441,12 @@ function ResultCard({ item, index }: { item: StudentTrainingItem; index: number 
 
       {item.task && (
         <div className="mt-3">
-          <TaskBody condition={item.task.condition} images={item.task.images} attachments={item.task.attachments} />
+          <TaskBody
+            diagram={item.task.diagram}
+            condition={item.task.condition}
+            images={item.task.images}
+            attachments={item.task.attachments}
+          />
         </div>
       )}
 

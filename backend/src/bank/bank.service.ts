@@ -12,7 +12,7 @@ import { AccessService } from '../common/access.service';
 import { EXAMS, examNumber, findExam } from './exams';
 import { BankListQueryDto, BankTaskDto } from './dto/bank-task.dto';
 
-export type BankScope = 'all' | 'base' | 'own';
+export type BankScope = 'all' | 'base' | 'own' | 'builtin';
 
 const PAGE = 30;
 
@@ -43,11 +43,13 @@ export class BankService {
   /** Условие «задание видно этому преподавателю» */
   visibleWhere(teacherId: string, scope: BankScope = 'all') {
     const owner: Prisma.BankTaskWhereInput =
-      scope === 'base'
-        ? { ownerTeacherId: null }
-        : scope === 'own'
-          ? { ownerTeacherId: teacherId }
-          : { OR: [{ ownerTeacherId: null }, { ownerTeacherId: teacherId }] };
+      scope === 'builtin'
+        ? { ownerTeacherId: null, id: { startsWith: 'tlmath27-' } }
+        : scope === 'base'
+          ? { ownerTeacherId: null }
+          : scope === 'own'
+            ? { ownerTeacherId: teacherId }
+            : { OR: [{ ownerTeacherId: null }, { ownerTeacherId: teacherId }] };
     return { archivedAt: null, ...owner } satisfies Prisma.BankTaskWhereInput;
   }
 
@@ -91,7 +93,7 @@ export class BankService {
     const [items, total] = await Promise.all([
       this.prisma.bankTask.findMany({
         where,
-        orderBy: [{ number: 'asc' }, { createdAt: 'desc' }],
+        orderBy: [{ number: 'asc' }, { createdAt: 'desc' }, { id: 'asc' }],
         skip: query.skip ?? 0,
         take: PAGE,
       }),
@@ -108,11 +110,21 @@ export class BankService {
   async counts(userId: string, examCode: string) {
     const teacherId = await this.profiles.getTeacherProfileId(userId);
     this.assertExam(examCode);
-    const rows = await this.prisma.bankTask.groupBy({
-      by: ['number', 'ownerTeacherId'],
-      where: { ...this.visibleWhere(teacherId), examCode },
-      _count: { _all: true },
-    });
+    const [rows, builtin] = await Promise.all([
+      this.prisma.bankTask.groupBy({
+        by: ['number', 'ownerTeacherId'],
+        where: { ...this.visibleWhere(teacherId), examCode },
+        _count: { _all: true },
+      }),
+      this.prisma.bankTask.groupBy({
+        by: ['number'],
+        where: { ...this.visibleWhere(teacherId, 'builtin'), examCode },
+        _count: { _all: true },
+      }),
+    ]);
+    const builtByNumber = new Map(
+      builtin.map((r) => [r.number, r._count._all]),
+    );
     const byNumber = new Map<number, { base: number; own: number }>();
     for (const row of rows) {
       const entry = byNumber.get(row.number) ?? { base: 0, own: 0 };
@@ -120,7 +132,11 @@ export class BankService {
       else entry.own += row._count._all;
       byNumber.set(row.number, entry);
     }
-    return [...byNumber.entries()].map(([number, c]) => ({ number, ...c }));
+    return [...byNumber.entries()].map(([number, c]) => ({
+      number,
+      ...c,
+      builtin: builtByNumber.get(number) ?? 0,
+    }));
   }
 
   async create(userId: string, dto: BankTaskDto) {
@@ -187,6 +203,8 @@ export class BankService {
         number: dto.number,
         topic: dto.topic || null,
         condition: dto.condition,
+        // Сгенерированный чертёж относится только к исходному условию.
+        diagram: task.condition === dto.condition ? undefined : Prisma.DbNull,
         images: dto.images ?? [],
         attachments: dto.attachments ?? [],
         answer: dto.answer,

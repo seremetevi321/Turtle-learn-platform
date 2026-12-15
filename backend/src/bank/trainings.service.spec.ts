@@ -120,6 +120,8 @@ describe('тренировки', () => {
       },
     ];
     const tx = {
+      $executeRaw: async (_query: unknown, ...args: unknown[]) =>
+        criterionUpdates.push(args),
       training: {
         updateMany: async () => ({ count: status === 'ASSIGNED' ? 1 : 0 }),
         update: async () => ({}),
@@ -167,14 +169,7 @@ describe('тренировки', () => {
       new BankService(prisma, profiles, {} as never, {} as never),
     );
     await svc.submit('u1', 'tr1', { answers: [] });
-    // решённое задание — полный балл, остальные — ноль одним запросом
-    expect(criterionUpdates).toEqual([
-      { where: { id: 'c1' }, data: { awardedPoints: 1 } },
-      {
-        where: { specialWorkId: 'sw1', id: { notIn: ['c1'] } },
-        data: { awardedPoints: 0 },
-      },
-    ]);
+    expect(criterionUpdates).toEqual([[['c1'], 'sw1']]);
     expect(itemMarks).toEqual([
       {
         where: { trainingId: 'tr1', id: { in: ['i1'] } },

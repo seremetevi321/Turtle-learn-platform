@@ -2,6 +2,8 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  ArrayUnique,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -45,12 +47,13 @@ export class PickTasksDto {
   @ArrayMinSize(1)
   @ArrayMaxSize(40)
   @ValidateNested({ each: true })
+  @ArrayUnique((entry: PlanEntryDto) => entry?.number)
   @Type(() => PlanEntryDto)
   plan: PlanEntryDto[];
 
   @IsOptional()
-  @IsIn(['all', 'base', 'own'])
-  scope?: 'all' | 'base' | 'own';
+  @IsIn(['all', 'base', 'own', 'builtin'])
+  scope?: 'all' | 'base' | 'own' | 'builtin';
 
   /** Задания, которые уже в подборке — при замене одного их не повторяем */
   @IsOptional()
@@ -61,6 +64,10 @@ export class PickTasksDto {
 }
 
 export class CreateTrainingDto {
+  @IsOptional()
+  @IsBoolean()
+  asHomework?: boolean;
+
   @IsString()
   linkId: string;
 
@@ -100,6 +107,7 @@ export class SaveAnswersDto {
   @IsArray()
   @ArrayMaxSize(MAX_TRAINING_ITEMS)
   @ValidateNested({ each: true })
+  @ArrayUnique((entry: AnswerEntryDto) => entry?.itemId)
   @Type(() => AnswerEntryDto)
   answers: AnswerEntryDto[];
 }

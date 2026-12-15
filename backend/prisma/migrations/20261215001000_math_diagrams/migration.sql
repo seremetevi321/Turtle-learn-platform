@@ -1,0 +1,1 @@
+ALTER TABLE "BankTask" ADD COLUMN "diagram" JSONB;

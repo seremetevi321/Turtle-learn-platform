@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordFits, passwordTooLong } from "@/lib/password";
+
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -56,7 +58,7 @@ function ResetPassword() {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (password.length >= 8 && !mismatch) reset.mutate();
+          if (password.length >= 8 && !mismatch && passwordFits(password)) reset.mutate();
         }}
       >
         <Field
@@ -69,7 +71,7 @@ function ResetPassword() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          error={password.length > 0 && password.length < 8 ? "Не короче 8 символов" : undefined}
+          error={!passwordFits(password) ? passwordTooLong : password.length > 0 && password.length < 8 ? "Не короче 8 символов" : undefined}
         />
         <Field
           label="Ещё раз"

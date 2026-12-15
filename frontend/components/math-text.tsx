@@ -32,7 +32,7 @@ export function splitMath(source: string): Part[] {
 export function MathText({ text, className = "" }: { text: string; className?: string }) {
   const parts = useMemo(() => splitMath(text), [text]);
   return (
-    <div className={`whitespace-pre-line leading-relaxed ${className}`}>
+    <div className={`min-w-0 max-w-full overflow-x-auto break-words whitespace-pre-line leading-relaxed ${className}`}>
       {parts.map((part, i) =>
         part.kind === "text" ? (
           <span key={i}>{part.value}</span>
@@ -46,6 +46,9 @@ export function MathText({ text, className = "" }: { text: string; className?: s
               __html: katex.renderToString(part.value, {
                 displayMode: part.display,
                 throwOnError: false,
+                trust: false,
+                maxSize: 20,
+                maxExpand: 500,
                 output: "html",
               }),
             }}

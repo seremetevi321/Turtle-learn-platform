@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { createHash, randomUUID } from 'crypto';
 import { EmailTokenPurpose, Prisma, Role, TeacherStatus } from '@prisma/client';
@@ -164,32 +164,6 @@ export class AuthService {
       await this.revokeFamily(stored.family);
       throw new UnauthorizedException(
         'Доступ закрыт — обратитесь к руководителю',
-      );
-    }
-
-    if (stored.replacedById) {
-      // Одна дополнительная выдача на преемника и только в коротком окне:
-      // так параллельная вкладка не выкидывает пользователя, а украденный
-      // токен не даёт злоумышленнику своей незаметной цепочки
-      const graceClaimed = await this.prisma.refreshToken.updateMany({
-        where: {
-          id: stored.replacedById,
-          revokedAt: null,
-          graceUsedAt: null,
-          createdAt: { gt: new Date(Date.now() - REUSE_GRACE_MS) },
-        },
-        data: { graceUsedAt: new Date() },
-      });
-      if (graceClaimed.count === 1) {
-        return this.issueSession(stored.user, stored.family);
-      }
-      // Повторное использование вне окна — признак кражи токена
-      await this.revokeFamily(stored.family);
-      this.logger.warn(
-        `Повторное использование refresh-токена, сессия ${stored.family} закрыта`,
-      );
-      throw new UnauthorizedException(
-        'Сессия завершена из соображений безопасности, войдите снова',
       );
     }
 
@@ -445,7 +419,9 @@ export class AuthService {
       { ...payload, typ: 'access' },
       {
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
-        expiresIn: this.config.get<string>('JWT_ACCESS_TTL') ?? '15m',
+        expiresIn:
+          this.config.get<JwtSignOptions['expiresIn']>('JWT_ACCESS_TTL') ??
+          '15m',
       },
     );
 
@@ -454,12 +430,58 @@ export class AuthService {
       { sub: user.id, typ: 'refresh', jti: tokenId, family },
       {
         secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
-        expiresIn: this.config.get<string>('JWT_REFRESH_TTL') ?? '7d',
+        expiresIn:
+          this.config.get<JwtSignOptions['expiresIn']>('JWT_REFRESH_TTL') ??
+          '7d',
       },
     );
     const { exp } = this.jwt.decode<{ exp: number }>(refreshToken);
 
-    await this.prisma.$transaction(async (tx) => {
+    const issued = await this.prisma.$transaction(async (tx) => {
+      if (previousId) {
+        // Условный UPDATE сериализует одновременные обмены. Допускаем
+        // ещё одну вкладку только в пределах окна и только один раз.
+        const claim = await tx.refreshToken.updateMany({
+          where: {
+            id: previousId,
+            family,
+            userId: user.id,
+            revokedAt: null,
+            replacedById: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { replacedById: tokenId },
+        });
+        if (!claim.count) {
+          const previous = await tx.refreshToken.findUnique({
+            where: { id: previousId },
+          });
+          if (
+            !previous?.replacedById ||
+            previous.revokedAt ||
+            previous.expiresAt <= new Date()
+          )
+            return false;
+          const grace = await tx.refreshToken.updateMany({
+            where: {
+              id: previous.replacedById,
+              family,
+              userId: user.id,
+              revokedAt: null,
+              graceUsedAt: null,
+              createdAt: { gt: new Date(Date.now() - REUSE_GRACE_MS) },
+            },
+            data: { graceUsedAt: new Date() },
+          });
+          if (!grace.count) {
+            await tx.refreshToken.updateMany({
+              where: { family, revokedAt: null },
+              data: { revokedAt: new Date() },
+            });
+            return false;
+          }
+        }
+      }
       await tx.refreshToken.create({
         data: {
           id: tokenId,
@@ -469,15 +491,10 @@ export class AuthService {
           expiresAt: new Date(exp * 1000),
         },
       });
-      if (previousId) {
-        // Если параллельный обмен успел первым, строка уже помечена —
-        // это та же гонка вкладок, её покрывает окно REUSE_GRACE_MS
-        await tx.refreshToken.updateMany({
-          where: { id: previousId, replacedById: null },
-          data: { replacedById: tokenId },
-        });
-      }
+      return true;
     });
+    if (!issued)
+      throw new UnauthorizedException('Сессия истекла, войдите снова');
 
     // Чистим просроченные записи пользователя попутно, без отдельного крона
     void this.prisma.refreshToken

@@ -1,5 +1,7 @@
 "use client";
 
+import { TaskDiagram } from "./task-diagram";
+import type { MathDiagram } from "@/lib/bank";
 import { useState } from "react";
 import { Paperclip, X } from "lucide-react";
 import { MathText } from "@/components/math-text";
@@ -8,10 +10,12 @@ import { resolveFileUrl } from "@/lib/uploads";
 /** Условие задания: текст с формулами, картинки (по клику — крупно) и файлы */
 export function TaskBody({
   condition,
+  diagram,
   images,
   attachments,
 }: {
   condition: string;
+  diagram?: MathDiagram | null;
   images: string[];
   attachments: string[];
 }) {
@@ -20,6 +24,8 @@ export function TaskBody({
   return (
     <div className="space-y-3">
       {condition && <MathText text={condition} className="text-[0.95rem]" />}
+
+      {diagram && <TaskDiagram diagram={diagram} />}
 
       {images.length > 0 && (
         <div className="flex flex-wrap gap-3">
@@ -32,7 +38,11 @@ export function TaskBody({
               aria-label="Открыть рисунок крупно"
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- подписанная ссылка API, не статический ресурс */}
-              <img src={resolveFileUrl(url)} alt="Рисунок к заданию" className="max-h-72 max-w-full object-contain" />
+              <img
+                src={resolveFileUrl(url)}
+                alt="Рисунок к заданию"
+                className="max-h-72 max-w-full object-contain"
+              />
             </button>
           ))}
         </div>

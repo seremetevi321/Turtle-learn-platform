@@ -4,7 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ScoreScale, SpecialWorkType } from '@prisma/client';
+import { snapshotTask } from './task-snapshot';
+import {
+  BankTask,
+  LinkStatus,
+  ScoreScale,
+  SpecialWorkType,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfileResolverService } from '../common/profile-resolver.service';
 import { BankService } from './bank.service';
@@ -141,7 +147,7 @@ export class MockExamsService {
     const teacherId = await this.profiles.getTeacherProfileId(userId);
 
     let examCode: string;
-    let tasks: { id: string; number: number; examCode: string }[];
+    let tasks: BankTask[];
     if (dto.variantId) {
       const variant = await this.visibleVariant(teacherId, dto.variantId);
       examCode = variant.examCode;
@@ -149,9 +155,13 @@ export class MockExamsService {
       // выдать их можно: вариант он открыл сам. Удалённые из банка задания
       // в новые пробники не попадают (в уже выданных они остаются)
       tasks = variant.items.map((i) => i.task).filter((t) => !t.archivedAt);
-      if (!tasks.length) {
+      if (
+        !tasks.length ||
+        tasks.length !== variant.items.length ||
+        tasks.some((t) => t.examCode !== examCode)
+      ) {
         throw new BadRequestException(
-          'Все задания этого варианта удалены из банка — соберите новый',
+          'Состав варианта устарел. Проверьте задания и соберите новый вариант.',
         );
       }
     } else {
@@ -164,11 +174,15 @@ export class MockExamsService {
     const exam = this.bank.assertExam(examCode);
 
     const linkIds = [...new Set(dto.linkIds)];
-    const links = await Promise.all(
-      linkIds.map((id) => this.profiles.assertLinkParticipant(id, teacherId)),
-    );
+    const links = await this.prisma.teacherStudentLink.findMany({
+      where: { id: { in: linkIds }, teacherId, status: LinkStatus.ACTIVE },
+      select: { id: true, studentId: true },
+    });
+    if (links.length !== linkIds.length)
+      throw new ForbiddenException('Проверьте список активных учеников');
     const items = tasks.map((task, order) => ({
       taskId: task.id,
+      snapshot: snapshotTask(task),
       order,
       number: task.number,
       points: examNumber(task.examCode, task.number)?.points ?? 1,
@@ -191,11 +205,13 @@ export class MockExamsService {
             dueAt,
             maxScore,
             criteria: {
-              create: items.map((i) => ({
-                title: `Задание ${i.number}`,
-                maxPoints: i.points,
-                order: i.order,
-              })),
+              createMany: {
+                data: items.map((i) => ({
+                  title: `Задание ${i.number}`,
+                  maxPoints: i.points,
+                  order: i.order,
+                })),
+              },
             },
             training: {
               create: {
@@ -207,7 +223,7 @@ export class MockExamsService {
                 dueAt,
                 maxScore,
                 variantId: dto.variantId,
-                items: { create: items },
+                items: { createMany: { data: items } },
               },
             },
           },

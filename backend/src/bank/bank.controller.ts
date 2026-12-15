@@ -105,7 +105,7 @@ export class BankController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
-      limits: { fileSize: MAX_IMPORT_SIZE },
+      limits: { fileSize: MAX_IMPORT_SIZE, files: 1, fields: 0, parts: 2 },
     }),
   )
   import(

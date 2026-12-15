@@ -36,7 +36,7 @@ export function useMeQuery(enabled: boolean, pollMs?: number) {
     const state = useAuthStore.getState();
     const current = state.user;
     if (
-      current &&
+      current && current.id === data.id &&
       (current.isAdmin !== data.isAdmin || current.teacherStatus !== data.teacherStatus)
     ) {
       useAuthStore.setState({ user: { ...current, ...data } });

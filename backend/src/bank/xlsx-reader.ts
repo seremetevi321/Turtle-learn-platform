@@ -1,3 +1,4 @@
+import { readEntry, readXml } from './archive';
 import * as JSZip from 'jszip';
 import { basename, extname, posix } from 'path';
 
@@ -90,7 +91,7 @@ export async function inCellImages(
   zip: JSZip,
 ): Promise<Map<string, Map<number, ImageBlob[]>>> {
   const result = new Map<string, Map<number, ImageBlob[]>>();
-  const read = (path: string) => zip.file(path)?.async('string');
+  const read = (path: string) => readXml(zip, path);
 
   const loadRels = async (relsPath: string, baseDir: string) => {
     const xml = (await read(relsPath)) ?? '';
@@ -105,7 +106,7 @@ export async function inCellImages(
     const file = zip.file(path);
     if (!file) return null;
     return {
-      buffer: await file.async('nodebuffer'),
+      buffer: await readEntry(zip, file),
       ext: extname(path).toLowerCase(),
       name: basename(path),
     };
@@ -212,9 +213,8 @@ export async function inCellImages(
 
 /** Имя листа → путь его XML в архиве */
 export async function sheetPathsByName(zip: JSZip) {
-  const workbook = (await zip.file('xl/workbook.xml')?.async('string')) ?? '';
-  const relsXml =
-    (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) ?? '';
+  const workbook = (await readXml(zip, 'xl/workbook.xml')) ?? '';
+  const relsXml = (await readXml(zip, 'xl/_rels/workbook.xml.rels')) ?? '';
   const rels = new Map<string, string>();
   for (const m of relsXml.matchAll(/<Relationship\b[^>]*>/g)) {
     const a = attrs(m[0]);
@@ -232,7 +232,7 @@ export async function sheetPathsByName(zip: JSZip) {
 }
 
 async function loadRelsMap(zip: JSZip, relsPath: string, baseDir: string) {
-  const xml = (await zip.file(relsPath)?.async('string')) ?? '';
+  const xml = (await readXml(zip, relsPath)) ?? '';
   const map = new Map<string, { target: string; type: string }>();
   for (const m of xml.matchAll(/<Relationship\b[^>]*>/g)) {
     const a = attrs(m[0]);
@@ -257,7 +257,7 @@ async function floatingImages(zip: JSZip, sheetPath: string) {
   );
   for (const rel of sheetRels.values()) {
     if (!/\/drawing$/.test(rel.type)) continue;
-    const drawing = (await zip.file(rel.target)?.async('string')) ?? '';
+    const drawing = (await readXml(zip, rel.target)) ?? '';
     const drawingDir = posix.dirname(rel.target);
     const media = await loadRelsMap(
       zip,
@@ -281,7 +281,7 @@ async function floatingImages(zip: JSZip, sheetPath: string) {
       result.set(r, [
         ...(result.get(r) ?? []),
         {
-          buffer: await file.async('nodebuffer'),
+          buffer: await readEntry(zip, file),
           ext: extname(target).toLowerCase(),
           name: basename(target),
         },
@@ -292,8 +292,7 @@ async function floatingImages(zip: JSZip, sheetPath: string) {
 }
 
 export async function readXlsx(zip: JSZip): Promise<SheetData[]> {
-  const sharedXml =
-    (await zip.file('xl/sharedStrings.xml')?.async('string')) ?? '';
+  const sharedXml = (await readXml(zip, 'xl/sharedStrings.xml')) ?? '';
   const shared = [
     ...sharedXml.matchAll(/<(?:\w+:)?si\b[^>]*>([\s\S]*?)<\/(?:\w+:)?si>/g),
   ].map((m) => textRuns(m[1]));
@@ -301,7 +300,7 @@ export async function readXlsx(zip: JSZip): Promise<SheetData[]> {
   const sheets: SheetData[] = [];
 
   for (const [name, path] of await sheetPathsByName(zip)) {
-    const xml = (await zip.file(path)?.async('string')) ?? '';
+    const xml = (await readXml(zip, path)) ?? '';
     const cells = new Map<number, Map<number, string>>();
     let maxRow = 0;
     for (const m of xml.matchAll(

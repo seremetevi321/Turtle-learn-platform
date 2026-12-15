@@ -22,6 +22,7 @@ import { TaskBody } from "@/components/task-body";
 import {
   ANSWER_TYPES,
   apiError,
+  taskCount,
   bankApi,
   type AnswerType,
   type BankScope,
@@ -33,6 +34,7 @@ import { resolveFileUrl, uploadFile } from "@/lib/uploads";
 
 const SCOPES: { value: BankScope; label: string }[] = [
   { value: "all", label: "Все задания" },
+  { value: "builtin", label: "Встроенные" },
   { value: "base", label: "Базовый банк" },
   { value: "own", label: "Мои" },
 ];
@@ -157,6 +159,7 @@ export default function TeacherBankPage() {
               value={examCode}
               onChange={(code) => {
                 setExamCode(code);
+                if (code.endsWith("_INF") && scope === "builtin") setScope("all");
                 setNumber(null);
                 setPage(0);
               }}
@@ -165,14 +168,14 @@ export default function TeacherBankPage() {
 
           {exam && (
             <div className="flex flex-wrap gap-1.5">
-              <NumberCell number={0} label="Все" active={number === null} onClick={() => setNumber(null)}>
+              <NumberCell number={0} label="Все" active={number === null} onClick={() => {setNumber(null);setPage(0);}}>
                 <span className="text-[11px] tabular-nums text-text-muted">
-                  {counts?.reduce((sum, c) => sum + c.base + c.own, 0) ?? 0}
+                  {counts?.reduce((sum, c) => sum + taskCount(c, scope), 0) ?? 0}
                 </span>
               </NumberCell>
               {exam.numbers.map((n) => {
                 const c = countFor(n.number);
-                const total = (c?.base ?? 0) + (c?.own ?? 0);
+                const total = taskCount(c,scope);
                 return (
                   <NumberCell
                     key={n.number}
@@ -186,7 +189,7 @@ export default function TeacherBankPage() {
                   >
                     <span className={`text-[11px] tabular-nums ${total ? "text-text-muted" : "text-danger"}`}>
                       {total}
-                      {c?.own ? <span className="text-primary"> · {c.own} мои</span> : null}
+                      {scope === "all" && c?.own ? <span className="text-primary"> · {c.own} мои</span> : null}
                     </span>
                   </NumberCell>
                 );
@@ -195,8 +198,8 @@ export default function TeacherBankPage() {
           )}
 
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex gap-1 rounded-xl bg-surface-muted p-1" role="group" aria-label="Какие задания">
-              {SCOPES.map((s) => (
+            <div className="flex flex-wrap gap-1 rounded-xl bg-surface-muted p-1" role="group" aria-label="Какие задания">
+              {SCOPES.filter(s => s.value !== "builtin" || exam?.subject === "Математика").map((s) => (
                 <button
                   key={s.value}
                   type="button"
@@ -338,7 +341,7 @@ function BankTaskCard({
       </header>
 
       <div className="mt-4">
-        <TaskBody condition={task.condition} images={task.images} attachments={task.attachments} />
+        <TaskBody diagram={task.diagram} condition={task.condition} images={task.images} attachments={task.attachments} />
       </div>
 
       <footer className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-sm">

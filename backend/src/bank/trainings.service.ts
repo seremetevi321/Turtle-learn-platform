@@ -5,14 +5,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  BankTask,
+  HomeworkStatus,
   Prisma,
   SpecialWorkStatus,
   TrainingStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfileResolverService } from '../common/profile-resolver.service';
+import { blocks } from './math/catalog';
 import { BankService } from './bank.service';
+import { readSnapshot, snapshotTask, studentSnapshot } from './task-snapshot';
 import { checkAnswer } from './answer-check';
 import { examNumber, findExam } from './exams';
 import {
@@ -29,14 +31,14 @@ const STUDENT_TASK_SELECT = {
   number: true,
   topic: true,
   condition: true,
+  diagram: true,
   images: true,
   attachments: true,
   answerType: true,
 } satisfies Prisma.BankTaskSelect;
 
 /**
- * Сдача пробника — несколько десятков запросов в одной транзакции.
- * Стандартных 5 секунд Prisma на медленном диске может не хватить.
+ * Время транзакции с запасом на медленный диск при массовой сдаче.
  */
 const SUBMIT_TX_OPTIONS = { timeout: 20_000, maxWait: 5_000 };
 
@@ -83,55 +85,78 @@ export class TrainingsService {
     numbers.forEach((n) => this.bank.assertExam(dto.examCode, n));
     const exclude = new Set(dto.exclude ?? []);
 
+    const visible = {
+      ...this.bank.visibleWhere(teacherId, dto.scope),
+      examCode: dto.examCode,
+      number: { in: numbers },
+    };
     const [candidates, seen] = await Promise.all([
       this.prisma.bankTask.findMany({
-        where: {
-          ...this.bank.visibleWhere(teacherId, dto.scope),
-          examCode: dto.examCode,
-          number: { in: numbers },
-        },
-        take: 5000,
+        where: visible,
+        select: { id: true, number: true, prototype: true },
       }),
       link
-        ? this.prisma.trainingItem.findMany({
-            where: {
-              training: { studentId: link.studentId },
-              task: { examCode: dto.examCode, number: { in: numbers } },
-            },
-            select: {
-              taskId: true,
-              training: { select: { createdAt: true } },
-            },
-          })
+        ? this.prisma.$queryRaw<{ taskId: string; last: Date }[]>`
+            SELECT i."taskId", MAX(t."createdAt") AS last
+            FROM "TrainingItem" i JOIN "Training" t ON t.id = i."trainingId"
+            WHERE t."studentId" = ${link.studentId}
+              AND t."examCode" = ${dto.examCode} AND i.number IN (${Prisma.join(numbers)})
+            GROUP BY i."taskId"`
         : Promise.resolve([]),
     ]);
-
     const lastSeen = new Map<string, number>();
-    for (const s of seen) {
-      const at = s.training.createdAt.getTime();
-      lastSeen.set(s.taskId, Math.max(lastSeen.get(s.taskId) ?? 0, at));
+    for (const row of seen) lastSeen.set(row.taskId, row.last.getTime());
+    type Candidate = (typeof candidates)[number];
+    const grouped = new Map<number, Candidate[]>();
+    for (const task of candidates) {
+      if (!grouped.has(task.number)) grouped.set(task.number, []);
+      grouped.get(task.number)!.push(task);
     }
-
-    const picked: (BankTask & { seenBefore: boolean })[] = [];
+    const picked: Candidate[] = [];
+    // В пробнике ОГЭ меняем практический блок целиком. В тематической
+    // работе по одному номеру по-прежнему доступны отдельные задачи.
+    if (
+      dto.examCode === 'OGE_MATH' &&
+      [1, 2, 3, 4, 5].every((n) =>
+        dto.plan.some((p) => p.number === n && p.count === 1),
+      )
+    ) {
+      const byId = new Map(
+        candidates.filter((t) => !exclude.has(t.id)).map((t) => [t.id, t]),
+      );
+      const age = (ids: string[]) =>
+        Math.max(...ids.map((id) => lastSeen.get(id) ?? 0));
+      const block = shuffle(blocks)
+        .filter((ids) => ids.every((id) => byId.has(id)))
+        .sort((a, b) => age(a) - age(b))[0];
+      if (block) {
+        for (const id of block) picked.push(byId.get(id)!);
+      } else if (dto.scope === 'builtin') {
+        throw new BadRequestException(
+          'Нет полного блока №1–5. Попробуйте выбрать другой источник.',
+        );
+      }
+    }
+    const groupedPractice = picked.length === 5;
     const shortage: { number: number; requested: number; found: number }[] = [];
     for (const entry of dto.plan) {
-      const pool = shuffle(
-        candidates.filter(
-          (t) => t.number === entry.number && !exclude.has(t.id),
-        ),
-      ).sort((a, b) => (lastSeen.get(a.id) ?? 0) - (lastSeen.get(b.id) ?? 0));
+      if (groupedPractice && entry.number <= 5) continue;
+      const group = grouped.get(entry.number) ?? [];
+      const pool = shuffle(group.filter((t) => !exclude.has(t.id))).sort(
+        (a, b) => (lastSeen.get(a.id) ?? 0) - (lastSeen.get(b.id) ?? 0),
+      );
       // Порядок предпочтений: задача, которой ученик ещё не видел и
       // прототипа которой ещё нет в подборке; затем любая новая для него;
       // затем уже встречавшиеся. Пять аналогов одной задачи с другими
       // числами — это не пять разных заданий.
       const usedPrototypes = new Set(
-        candidates
-          .filter((t) => t.number === entry.number && exclude.has(t.id))
+        group
+          .filter((t) => exclude.has(t.id))
           .map((t) => t.prototype)
           .filter((p): p is string => Boolean(p)),
       );
-      const chosen: BankTask[] = [];
-      const passes: ((t: BankTask) => boolean)[] = [
+      const chosen: Candidate[] = [];
+      const passes: ((t: Candidate) => boolean)[] = [
         (t) =>
           !lastSeen.has(t.id) &&
           !(t.prototype && usedPrototypes.has(t.prototype)),
@@ -147,9 +172,7 @@ export class TrainingsService {
         }
       }
       chosen.forEach((t) => exclude.add(t.id));
-      picked.push(
-        ...chosen.map((t) => ({ ...t, seenBefore: lastSeen.has(t.id) })),
-      );
+      picked.push(...chosen);
       if (chosen.length < entry.count) {
         shortage.push({
           number: entry.number,
@@ -159,8 +182,21 @@ export class TrainingsService {
       }
     }
 
+    const details = await this.prisma.bankTask.findMany({
+      where: { AND: [visible, { id: { in: picked.map((t) => t.id) } }] },
+    });
+    const byId = new Map(details.map((t) => [t.id, t]));
+    if (details.length !== picked.length)
+      throw new BadRequestException('Банк изменился. Повторите подбор');
     return {
-      tasks: picked.map((t) => ({ ...t, own: t.ownerTeacherId === teacherId })),
+      tasks: picked.map(({ id }) => {
+        const task = byId.get(id)!;
+        return {
+          ...task,
+          own: task.ownerTeacherId === teacherId,
+          seenBefore: lastSeen.has(id),
+        };
+      }),
       shortage,
     };
   }
@@ -171,7 +207,7 @@ export class TrainingsService {
       dto.linkId,
       teacherId,
     );
-    this.bank.assertExam(dto.examCode);
+    const exam = this.bank.assertExam(dto.examCode);
     const ids = [...new Set(dto.taskIds)];
     const tasks = await this.prisma.bankTask.findMany({
       where: {
@@ -192,6 +228,7 @@ export class TrainingsService {
       .sort((a, b) => a.number - b.number);
     const items = ordered.map((task, order) => ({
       taskId: task.id,
+      snapshot: snapshotTask(task),
       order,
       number: task.number,
       points: examNumber(task.examCode, task.number)?.points ?? 1,
@@ -199,14 +236,28 @@ export class TrainingsService {
 
     return this.prisma.training.create({
       data: {
-        teacherId,
-        studentId: link.studentId,
-        linkId: link.id,
+        teacher: { connect: { id: teacherId } },
+        student: { connect: { id: link.studentId } },
+        link: { connect: { id: link.id } },
         title: dto.title,
         examCode: dto.examCode,
         dueAt: dto.dueAt ? new Date(dto.dueAt) : undefined,
         maxScore: items.reduce((sum, i) => sum + i.points, 0),
-        items: { create: items },
+        items: { createMany: { data: items } },
+        ...(dto.asHomework && {
+          homework: {
+            create: {
+              teacherId,
+              studentId: link.studentId,
+              title: dto.title,
+              dueAt: dto.dueAt ? new Date(dto.dueAt) : undefined,
+              description: exam.title + ' · Автопроверка',
+              topics: [...new Set(ordered.map((t) => t.topic).filter(Boolean))],
+              attachments: [],
+              submissionFiles: [],
+            },
+          },
+        }),
       },
       include: { _count: { select: { items: true } } },
     });
@@ -216,7 +267,7 @@ export class TrainingsService {
     const teacherId = await this.profiles.getTeacherProfileId(userId);
     return this.prisma.training.findMany({
       // Пробники живут в спецработах, здесь — только тренировки
-      where: { teacherId, linkId, specialWorkId: null },
+      where: { teacherId, linkId, specialWorkId: null, homeworkId: null },
       include: {
         student: { select: { fullName: true } },
         _count: { select: { items: true } },
@@ -236,13 +287,19 @@ export class TrainingsService {
       },
     });
     if (!training) throw new NotFoundException('Тренировка не найдена');
-    return training;
+    return {
+      ...training,
+      items: training.items.map(({ snapshot, ...item }) => ({
+        ...item,
+        task: { ...item.task, ...readSnapshot(snapshot) },
+      })),
+    };
   }
 
   async remove(userId: string, id: string) {
     const teacherId = await this.profiles.getTeacherProfileId(userId);
     const { count } = await this.prisma.training.deleteMany({
-      where: { id, teacherId, specialWorkId: null },
+      where: { id, teacherId, specialWorkId: null, homeworkId: null },
     });
     if (!count) throw new NotFoundException('Тренировка не найдена');
     return { ok: true };
@@ -251,7 +308,7 @@ export class TrainingsService {
   async listForStudent(userId: string) {
     const studentId = await this.profiles.getStudentProfileId(userId);
     return this.prisma.training.findMany({
-      where: { studentId, specialWorkId: null },
+      where: { studentId, specialWorkId: null, homeworkId: null },
       include: {
         teacher: { select: { fullName: true } },
         _count: { select: { items: true } },
@@ -279,12 +336,15 @@ export class TrainingsService {
     if (!training) throw new NotFoundException('Тренировка не найдена');
 
     const submitted = training.status === TrainingStatus.SUBMITTED;
-    const tasks = await this.prisma.bankTask.findMany({
-      where: { id: { in: training.items.map((i) => i.taskId) } },
-      select: submitted
-        ? { ...STUDENT_TASK_SELECT, answer: true, solution: true }
-        : STUDENT_TASK_SELECT,
-    });
+    const legacy = training.items.filter((i) => !i.snapshot);
+    const tasks = !legacy.length
+      ? []
+      : await this.prisma.bankTask.findMany({
+          where: { id: { in: legacy.map((i) => i.taskId) } },
+          select: submitted
+            ? { ...STUDENT_TASK_SELECT, answer: true, solution: true }
+            : STUDENT_TASK_SELECT,
+        });
     const byId = new Map(tasks.map((t) => [t.id, t]));
     return {
       ...training,
@@ -295,7 +355,8 @@ export class TrainingsService {
         points: item.points,
         answer: item.answer,
         isCorrect: submitted ? item.isCorrect : null,
-        task: byId.get(item.taskId),
+        task:
+          studentSnapshot(item.snapshot, submitted) ?? byId.get(item.taskId),
       })),
     };
   }
@@ -304,7 +365,7 @@ export class TrainingsService {
     const studentId = await this.profiles.getStudentProfileId(userId);
     const training = await this.prisma.training.findFirst({
       where: { id, studentId },
-      include: { items: true },
+      include: { items: { select: { id: true } } },
     });
     if (!training) throw new NotFoundException('Тренировка не найдена');
     if (training.status !== TrainingStatus.ASSIGNED) {
@@ -328,15 +389,30 @@ export class TrainingsService {
   async saveAnswers(userId: string, id: string, dto: SaveAnswersDto) {
     const training = await this.ownAssigned(userId, id);
     this.assertItems(training, dto);
-    await this.prisma.$transaction(
-      dto.answers.map((a) =>
-        this.prisma.trainingItem.update({
-          where: { id: a.itemId },
-          data: { answer: a.answer.trim() || null },
-        }),
-      ),
-    );
+    await this.prisma.$transaction(async (tx) => {
+      // Берём ту же строку, что и при сдаче. Поздний черновик не
+      // перезапишет уже проверенные ответы даже при двух вкладках.
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Training" WHERE id = ${id} AND status = 'ASSIGNED' FOR UPDATE`;
+      if (!locked.length) throw new ForbiddenException('Тренировка уже сдана');
+      await this.writeAnswers(tx, id, dto);
+    }, SUBMIT_TX_OPTIONS);
     return { ok: true };
+  }
+
+  private async writeAnswers(
+    tx: Prisma.TransactionClient,
+    id: string,
+    dto: SaveAnswersDto,
+  ) {
+    if (!dto.answers.length) return;
+    const values = dto.answers.map(
+      (a) => Prisma.sql`(${a.itemId}::text, ${a.answer.trim() || null}::text)`,
+    );
+    await tx.$executeRaw`
+      UPDATE "TrainingItem" AS i SET answer = v.answer
+      FROM (VALUES ${Prisma.join(values)}) AS v(id, answer)
+      WHERE i.id = v.id AND i."trainingId" = ${id}`;
   }
 
   async submit(userId: string, id: string, dto: SaveAnswersDto) {
@@ -353,12 +429,7 @@ export class TrainingsService {
       if (claimed.count === 0) {
         throw new ForbiddenException('Тренировка уже сдана');
       }
-      for (const a of dto.answers) {
-        await tx.trainingItem.update({
-          where: { id: a.itemId },
-          data: { answer: a.answer.trim() || null },
-        });
-      }
+      await this.writeAnswers(tx, id, dto);
       const items = await tx.trainingItem.findMany({
         where: { trainingId: id },
         include: { task: { select: { answer: true, answerType: true } } },
@@ -366,7 +437,8 @@ export class TrainingsService {
       const correctIds: string[] = [];
       let score = 0;
       for (const item of items) {
-        if (checkAnswer(item.answer, item.task.answer, item.task.answerType)) {
+        const key = readSnapshot(item.snapshot) ?? item.task;
+        if (checkAnswer(item.answer, key.answer, key.answerType)) {
           correctIds.push(item.id);
           score += item.points;
         }
@@ -382,6 +454,18 @@ export class TrainingsService {
         data: { isCorrect: false },
       });
       await tx.training.update({ where: { id }, data: { score } });
+      if (training.homeworkId) {
+        const now = new Date();
+        await tx.homework.update({
+          where: { id: training.homeworkId },
+          data: {
+            status: HomeworkStatus.CHECKED,
+            submittedAt: now,
+            checkedAt: now,
+            grade: score + ' из ' + training.maxScore,
+          },
+        });
+      }
       if (training.specialWorkId) {
         await this.finishMockExam(
           tx,
@@ -416,19 +500,11 @@ export class TrainingsService {
       const item = byOrder.get(c.order);
       return !!item && correctIds.has(item.id);
     });
-    // Критерий решённого задания получает свой максимум, остальные — ноль.
-    // Максимумы у критериев разные, поэтому полные баллы — по одному запросу
-    // на критерий, а нули — одним запросом
-    for (const criterion of solved) {
-      await tx.workCriterion.update({
-        where: { id: criterion.id },
-        data: { awardedPoints: criterion.maxPoints },
-      });
-    }
-    await tx.workCriterion.updateMany({
-      where: { specialWorkId, id: { notIn: solved.map((c) => c.id) } },
-      data: { awardedPoints: 0 },
-    });
+    const solvedIds = solved.map((c) => c.id);
+    await tx.$executeRaw`
+      UPDATE "WorkCriterion"
+      SET "awardedPoints" = CASE WHEN id = ANY(${solvedIds}::text[]) THEN "maxPoints" ELSE 0 END
+      WHERE "specialWorkId" = ${specialWorkId}`;
     const now = new Date();
     await tx.specialWork.update({
       where: { id: specialWorkId },
@@ -446,39 +522,17 @@ export class TrainingsService {
    * Точность по номерам: сколько раз задание этого номера было в сданных
    * тренировках и сколько раз решено верно. Это и есть «что повторить».
    */
-  private async statsFor(where: Prisma.TrainingWhereInput) {
-    const items = await this.prisma.trainingItem.findMany({
-      where: { training: { ...where, status: TrainingStatus.SUBMITTED } },
-      select: {
-        number: true,
-        isCorrect: true,
-        training: { select: { examCode: true } },
-      },
-      take: 20000,
-    });
-    const map = new Map<
-      string,
-      { examCode: string; number: number; total: number; correct: number }
-    >();
-    for (const item of items) {
-      const key = `${item.training.examCode}:${item.number}`;
-      const entry = map.get(key) ?? {
-        examCode: item.training.examCode,
-        number: item.number,
-        total: 0,
-        correct: 0,
-      };
-      entry.total += 1;
-      if (item.isCorrect) entry.correct += 1;
-      map.set(key, entry);
-    }
-    return [...map.values()]
-      .filter((e) => findExam(e.examCode))
-      .sort((a, b) =>
-        a.examCode === b.examCode
-          ? a.number - b.number
-          : a.examCode.localeCompare(b.examCode),
-      );
+  private async statsFor(where: { studentId: string; teacherId?: string }) {
+    const rows = await this.prisma.$queryRaw<
+      { examCode: string; number: number; total: number; correct: number }[]
+    >`
+      SELECT t."examCode", i.number, count(*)::int AS total,
+             count(*) FILTER (WHERE i."isCorrect")::int AS correct
+      FROM "TrainingItem" i JOIN "Training" t ON t.id = i."trainingId"
+      WHERE t."studentId" = ${where.studentId} AND t.status = 'SUBMITTED'
+        ${where.teacherId ? Prisma.sql`AND t."teacherId" = ${where.teacherId}` : Prisma.empty}
+      GROUP BY t."examCode", i.number ORDER BY t."examCode", i.number`;
+    return rows.filter((row) => findExam(row.examCode));
   }
 
   async statsForStudent(userId: string) {

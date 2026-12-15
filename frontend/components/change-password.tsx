@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordFits, passwordTooLong } from "@/lib/password";
+
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { authApi } from "@/lib/endpoints";
@@ -33,7 +35,7 @@ export function ChangePasswordCard() {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!mismatch && next.length >= 8) change.mutate();
+        if (current && repeat && !mismatch && next.length >= 8 && passwordFits(next)) change.mutate();
       }}
       className="sheet space-y-4 p-6"
     >
@@ -47,7 +49,7 @@ export function ChangePasswordCard() {
         <span className="text-sm font-medium text-foreground/80">Текущий пароль</span>
         <input
           type="password"
-          autoComplete="current-password"
+          autoComplete="current-password" required
           value={current}
           onChange={(e) => {
             setCurrent(e.target.value);
@@ -72,12 +74,13 @@ export function ChangePasswordCard() {
         <span className="text-sm font-medium text-foreground/80">Новый пароль ещё раз</span>
         <input
           type="password"
-          autoComplete="new-password"
+          autoComplete="new-password" required
           value={repeat}
           onChange={(e) => setRepeat(e.target.value)}
           className={fieldClass}
         />
       </label>
+      {!passwordFits(next) && <p className="text-sm text-danger">{passwordTooLong}</p>}
       {mismatch && <p className="text-sm text-danger">Пароли не совпадают</p>}
       {next.length > 0 && next.length < 8 && (
         <p className="text-sm text-text-muted">Не короче 8 символов</p>

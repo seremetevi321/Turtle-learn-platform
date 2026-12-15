@@ -16,6 +16,8 @@ import { SubmitHomeworkDto } from './dto/submit-homework.dto';
 import { GradeHomeworkDto } from './dto/grade-homework.dto';
 import { HomeworkStatus } from '@prisma/client';
 
+const training = { select: { id: true, score: true, maxScore: true } };
+
 @Injectable()
 export class HomeworkService {
   constructor(
@@ -56,7 +58,7 @@ export class HomeworkService {
     await this.overdue.refresh({ teacherId });
     return this.prisma.homework.findMany({
       where: { teacherId },
-      include: { student: true },
+      include: { student: { select: { id: true, fullName: true } }, training },
       orderBy: { createdAt: 'desc' },
       take: HomeworkService.LIST_LIMIT,
     });
@@ -67,7 +69,7 @@ export class HomeworkService {
     await this.overdue.refresh({ studentId });
     return this.prisma.homework.findMany({
       where: { studentId },
-      include: { teacher: { select: TEACHER_PUBLIC_SELECT } },
+      include: { teacher: { select: TEACHER_PUBLIC_SELECT }, training },
       orderBy: { createdAt: 'desc' },
       take: HomeworkService.LIST_LIMIT,
     });
@@ -81,11 +83,14 @@ export class HomeworkService {
     const studentId = await this.profiles.getStudentProfileId(studentUserId);
     const homework = await this.prisma.homework.findUnique({
       where: { id: homeworkId },
+      include: { training },
     });
     if (!homework) throw new NotFoundException('Задание не найдено');
     if (homework.studentId !== studentId) {
       throw new ForbiddenException('Это задание назначено не вам');
     }
+    if (homework.training)
+      throw new BadRequestException('Сдайте работу в бланке ответов');
     if (!dto.submissionText?.trim() && !dto.submissionFiles?.length) {
       throw new BadRequestException('Добавьте ответ текстом или файлом');
     }
@@ -114,6 +119,7 @@ export class HomeworkService {
     }
     return this.prisma.homework.findUniqueOrThrow({
       where: { id: homeworkId },
+      include: { training },
     });
   }
 
@@ -125,11 +131,14 @@ export class HomeworkService {
     const teacherId = await this.profiles.getTeacherProfileId(teacherUserId);
     const homework = await this.prisma.homework.findUnique({
       where: { id: homeworkId },
+      include: { training },
     });
     if (!homework) throw new NotFoundException('Задание не найдено');
     if (homework.teacherId !== teacherId) {
       throw new ForbiddenException('Это задание принадлежит другому учителю');
     }
+    if (homework.training)
+      throw new BadRequestException('Эта работа проверяется автоматически');
     await this.profiles.assertPairActive(teacherId, homework.studentId);
 
     return this.prisma.homework.update({

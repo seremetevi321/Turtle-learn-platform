@@ -14,25 +14,59 @@ function normalizeSpaces(value: string) {
   return value.replace(/ /g, ' ').trim();
 }
 
-/** «−0,5» → -0.5; «3/4» → 0.75; не число → null */
-export function parseNumber(raw: string): number | null {
-  const value = normalizeSpaces(raw)
+function numericString(raw: string) {
+  return normalizeSpaces(raw)
     .replace(MINUS, '-')
     .replace(/\s+/g, '')
-    .replace(',', '.');
-  if (!value) return null;
+    .replace(/,/g, '.');
+}
+
+/** «−0,5» → -0.5; «3/4» → 0.75; не число → null */
+export function parseNumber(raw: string): number | null {
+  const value = numericString(raw);
+  if (!value || value.length > 500) return null;
   const fraction = value.match(/^(-?\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
   if (fraction) {
     const denominator = Number(fraction[2]);
-    return denominator === 0 ? null : Number(fraction[1]) / denominator;
+    const numerator = Number(fraction[1]);
+    const result = numerator / denominator;
+    if (result === 0 && /[1-9]/.test(fraction[1])) return null;
+    return Number.isFinite(numerator) &&
+      Number.isFinite(denominator) &&
+      Number.isFinite(result)
+      ? result
+      : null;
   }
-  if (!/^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$/i.test(value)) return null;
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e-?\d+)?$/i.test(value)) return null;
   const number = Number(value);
+  if (number === 0 && /[1-9]/.test(value.split(/e/i)[0])) return null;
   return Number.isFinite(number) ? number : null;
 }
 
-function sameNumber(a: number, b: number) {
-  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+// Даже после нормализации Number округляет соседние большие целые,
+// а 0.3 / 0.1 даёт 2.999… . Для оценки сохраняем точную дробь.
+type Rational = readonly [bigint, bigint];
+
+function decimal(value: string): Rational {
+  const [mantissa, power = '0'] = value.split(/e/i);
+  const [whole, fraction = ''] = mantissa.split('.');
+  const digits = BigInt(whole + fraction);
+  if (!digits) return [0n, 1n];
+  // Для ненулевой конечной записи длиной до 500 знаков показатель ограничен parseNumber.
+  const scale = BigInt(fraction.length - Number(power));
+  return scale < 0n ? [digits * 10n ** -scale, 1n] : [digits, 10n ** scale];
+}
+
+function rational(raw: string): Rational | null {
+  if (parseNumber(raw) === null) return null;
+  const [num, den = '1'] = numericString(raw).split('/');
+  const [a, b] = decimal(num);
+  const [c, d] = decimal(den);
+  return [a * d, b * c];
+}
+
+function sameNumber(a: Rational, b: Rational) {
+  return a[0] * b[1] === b[0] * a[1];
 }
 
 export function normalizeText(raw: string) {
@@ -49,21 +83,21 @@ function compact(raw: string) {
   return normalizeText(raw).replace(/[\s,;.\-–—/]+/g, '');
 }
 
-function numberList(raw: string): number[] | null {
+function numberList(raw: string): Rational[] | null {
   const parts = normalizeSpaces(raw)
     .replace(MINUS, '-')
     .split(/[\s;]+/)
     .filter(Boolean);
-  const numbers = parts.map(parseNumber);
-  return numbers.some((n) => n === null) ? null : (numbers as number[]);
+  const numbers = parts.map(rational);
+  return numbers.some((n) => n === null) ? null : (numbers as Rational[]);
 }
 
 function matchesOne(given: string, expected: string, type: AnswerType) {
   switch (type) {
     case AnswerType.NUMBER: {
-      const a = parseNumber(given);
-      const b = parseNumber(expected);
-      if (a !== null && b !== null) return sameNumber(a, b);
+      const a = rational(given);
+      const b = rational(expected);
+      if (b !== null) return a !== null && sameNumber(a, b);
       // В банке иногда число записано текстом — тогда сравниваем как текст
       return normalizeText(given) === normalizeText(expected);
     }
@@ -78,7 +112,7 @@ function matchesOne(given: string, expected: string, type: AnswerType) {
     case AnswerType.NUMBER_LIST: {
       const a = numberList(given);
       const b = numberList(expected);
-      if (!a || !b) return compact(given) === compact(expected);
+      if (!a || !b || !b.length) return false;
       return a.length === b.length && a.every((n, i) => sameNumber(n, b[i]));
     }
   }

@@ -100,8 +100,12 @@ export class NotificationsService {
         id: `trdone:${t.id}`,
         kind: 'graded' as const,
         title: t.title,
-        body: `${t.student.fullName} решил ${t.specialWorkId ? 'пробник' : 'тренировку'}: ${t.score ?? 0} из ${t.maxScore}`,
-        href: t.specialWorkId ? '/teacher/special-work' : '/teacher/trainings',
+        body: `${t.student.fullName} решил ${t.homeworkId ? 'домашнюю работу' : t.specialWorkId ? 'пробник' : 'тренировку'}: ${t.score ?? 0} из ${t.maxScore}`,
+        href: t.homeworkId
+          ? '/teacher/homework'
+          : t.specialWorkId
+            ? '/teacher/special-work'
+            : '/teacher/trainings',
         at: t.submittedAt ?? t.createdAt,
         actionable: false,
       })),
@@ -202,9 +206,11 @@ export class NotificationsService {
         id: `tr:${t.id}`,
         kind: 'due' as const,
         title: t.title,
-        body: t.specialWorkId
-          ? 'Пробник — решается на сайте, проверится сразу после сдачи'
-          : 'Новая тренировка — ответы проверятся сразу после сдачи',
+        body: t.homeworkId
+          ? 'Домашняя работа с автопроверкой'
+          : t.specialWorkId
+            ? 'Пробник — решается на сайте, проверится сразу после сдачи'
+            : 'Новая тренировка — ответы проверятся сразу после сдачи',
         href: `/student/trainings/${t.id}`,
         at: t.createdAt,
         actionable: true,

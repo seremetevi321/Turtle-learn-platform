@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { StudentTraining } from "@/lib/bank";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Menu, Moon, Sun, X, type LucideIcon } from "lucide-react";
@@ -42,19 +44,35 @@ export function CabinetShell({
   const me = useMe(!!user);
   const { isDark, toggle } = useTheme();
   const [moreOpen, setMoreOpen] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (moreOpen) menu.current?.showModal();
+    else menu.current?.close();
+  }, [moreOpen]);
   const logout = () => {
     closeChatSocket();
     void signOut().then(() => router.replace("/login"));
   };
   // Активен самый длинный подходящий пункт: «/admin» не горит на «/admin/teachers»
-  const activeHref = navItems
-    .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  // У трёх видов работ общий бланк. Берём родителя из того же кэша,
+  // который наполняет страница решения, без дополнительного запроса.
+  const sheetId = pathname.match(/^\/student\/trainings\/([^/]+)$/)?.[1];
+  const { data: sheet } = useQuery<StudentTraining>({
+    queryKey: ["student-training", sheetId],
+    enabled: false,
+  });
+  const activeHref = sheet?.homeworkId
+    ? "/student/homework"
+    : sheet?.specialWorkId
+      ? "/student/special-work"
+      : navItems
+          .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
+          .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   return (
     <div className="flex-1 flex flex-col md:flex-row">
       {/* Чернильная панель: инструмент визуально отделён от рабочего поля */}
-      <aside className="ink-panel hidden md:flex md:w-[264px] shrink-0 flex-col">
+      <aside className="ink-panel sticky top-0 h-dvh overflow-y-auto hidden md:flex md:w-[224px] lg:w-[264px] shrink-0 flex-col">
         <Link href="/" className="flex items-center px-5 pt-6 pb-1">
           <Logo height={56} onDark />
         </Link>
@@ -105,7 +123,7 @@ export function CabinetShell({
         )}
       </aside>
 
-      <div className="paper-grid flex-1 flex flex-col pb-16 md:pb-0">
+      <div className="paper-grid min-w-0 flex-1 flex flex-col pb-16 md:pb-0">
         <header className="flex items-center gap-3 border-b border-border-subtle bg-surface/80 px-4 py-3 backdrop-blur-sm md:px-8">
           <Logo height={32} className="md:hidden" />
           <div className="flex-1" />
@@ -133,6 +151,7 @@ export function CabinetShell({
             <Link
               key={item.href}
               href={item.href}
+              aria-current={active ? "page" : undefined}
               className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
                 active ? "text-[var(--marker-yellow)]" : "text-white/55"
               }`}
@@ -156,48 +175,56 @@ export function CabinetShell({
         </button>
       </nav>
 
-      {moreOpen && (
-        <div className="fixed inset-0 z-30 md:hidden" role="dialog" aria-modal="true" aria-label="Все разделы">
-          <button className="absolute inset-0 bg-black/40" aria-label="Закрыть" onClick={() => setMoreOpen(false)} />
-          <div className="ink-panel absolute inset-x-0 bottom-0 rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4">
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-sm font-semibold text-white">{me?.fullName ?? user?.email}</p>
-              <button
-                onClick={() => setMoreOpen(false)}
-                aria-label="Закрыть"
-                className="grid h-9 w-9 place-items-center rounded-xl text-white/60 hover:bg-white/10"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {navItems.slice(MOBILE_VISIBLE).map((item) => {
-                const active = item.href === activeHref;
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMoreOpen(false)}
-                    className={`flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-xs font-medium ${
-                      active ? "bg-white/10 text-[var(--marker-yellow)]" : "text-white/75 hover:bg-white/[0.06]"
-                    }`}
-                  >
-                    <Icon size={20} />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
+      <dialog
+        ref={menu}
+        onCancel={() => setMoreOpen(false)}
+        aria-label="Все разделы"
+        className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-0 backdrop:bg-transparent"
+      >
+        <button
+          className="absolute inset-0 bg-black/40"
+          aria-label="Закрыть"
+          onClick={() => setMoreOpen(false)}
+        />
+        <div className="ink-panel absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <p className="text-sm font-semibold text-white">{me?.fullName ?? user?.email}</p>
             <button
-              onClick={logout}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/[0.06] py-3 text-sm font-semibold text-white/75 hover:text-[var(--pen-red)]"
+              onClick={() => setMoreOpen(false)}
+              aria-label="Закрыть"
+              className="grid h-9 w-9 place-items-center rounded-xl text-white/60 hover:bg-white/10"
             >
-              <LogOut size={16} /> Выйти из аккаунта
+              <X size={18} />
             </button>
           </div>
+          <div className="grid grid-cols-3 gap-2">
+            {navItems.slice(MOBILE_VISIBLE).map((item) => {
+              const active = item.href === activeHref;
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMoreOpen(false)}
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl px-2 py-3 text-center text-xs font-medium ${
+                    active ? "bg-white/10 text-[var(--marker-yellow)]" : "text-white/75 hover:bg-white/[0.06]"
+                  }`}
+                >
+                  <Icon size={20} />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </div>
+          <button
+            onClick={logout}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-white/[0.06] py-3 text-sm font-semibold text-white/75 hover:text-[var(--pen-red)]"
+          >
+            <LogOut size={16} /> Выйти из аккаунта
+          </button>
         </div>
-      )}
+      </dialog>
     </div>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { passwordFits, passwordTooLong } from "@/lib/password";
+
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -15,7 +17,7 @@ import type { Role } from "@/lib/types";
 const schema = z.object({
   fullName: z.string().min(2, "Укажите имя и фамилию"),
   email: z.string().email("Некорректный email"),
-  password: z.string().min(8, "Минимум 8 символов").max(72, "Не длиннее 72 символов"),
+  password: z.string().min(8, "Минимум 8 символов").refine(passwordFits, passwordTooLong),
   consent: z.literal(true, { message: "Без согласия зарегистрироваться нельзя" }),
 });
 

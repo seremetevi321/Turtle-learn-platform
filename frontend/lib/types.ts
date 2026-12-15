@@ -61,6 +61,7 @@ export interface Lesson {
 }
 
 export interface Homework {
+  training?: { id: string; score: number | null; maxScore: number } | null;
   id: string;
   teacherId: string;
   studentId: string;

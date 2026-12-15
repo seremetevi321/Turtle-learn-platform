@@ -1,7 +1,36 @@
 import { api } from "./api";
 
 export type AnswerType = "NUMBER" | "TEXT" | "DIGITS" | "DIGITS_ANY" | "NUMBER_LIST";
-export type BankScope = "all" | "base" | "own";
+export type BankScope = "all" | "base" | "own" | "builtin";
+
+export interface TaskCount {
+  number: number;
+  base: number;
+  own: number;
+  builtin: number;
+}
+
+export function taskCount(c: TaskCount | undefined, scope: BankScope) {
+  return !c ? 0 : scope === "all" ? c.base + c.own : c[scope];
+}
+
+export function replacementPlan(tasks: BankTask[], task: BankTask) {
+  const block =
+    task.examCode === "OGE_MATH" &&
+    task.number <= 5 &&
+    [1, 2, 3, 4, 5].every((n) => tasks.filter((t) => t.number === n).length === 1);
+  return (block ? [1, 2, 3, 4, 5] : [task.number]).map((number) => ({ number, count: 1 }));
+}
+
+export function swapTasks(tasks: BankTask[], task: BankTask, replacements: BankTask[]) {
+  return tasks.map((t) =>
+    replacements.length === 1
+      ? t.id === task.id
+        ? replacements[0]
+        : t
+      : (replacements.find((next) => next.number === t.number) ?? t),
+  );
+}
 
 export interface ExamNumber {
   number: number;
@@ -16,6 +45,11 @@ export interface ExamDef {
   numbers: ExamNumber[];
 }
 
+export type MathDiagram =
+  | { kind: "series"; values: number[]; labels: string[]; unit: string }
+  | { kind: "functions"; curved: boolean; intercept: number; slope: number }
+  | { kind: "route" | "triangle" | "midpoint"; width: number; height: number };
+
 export interface BankTask {
   id: string;
   ownerTeacherId: string | null;
@@ -23,6 +57,7 @@ export interface BankTask {
   number: number;
   topic: string | null;
   condition: string;
+  diagram?: MathDiagram | null;
   images: string[];
   attachments: string[];
   answer: string;
@@ -100,6 +135,7 @@ export interface StudentTrainingItem {
     number: number;
     topic: string | null;
     condition: string;
+    diagram?: MathDiagram | null;
     images: string[];
     attachments: string[];
     answerType: AnswerType;
@@ -112,6 +148,7 @@ export interface StudentTraining extends Omit<Training, "items"> {
   items: StudentTrainingItem[];
   /** Задан — это пробник из спецработ, а не тренировка */
   specialWorkId?: string | null;
+  homeworkId?: string | null;
 }
 
 export interface TeacherTraining extends Omit<Training, "items"> {
@@ -151,7 +188,7 @@ export const bankApi = {
       .then((r) => r.data),
   counts: (examCode: string) =>
     api
-      .get<{ number: number; base: number; own: number }[]>("/teacher/bank/counts", {
+      .get<TaskCount[]>("/teacher/bank/counts", {
         params: { examCode },
       })
       .then((r) => r.data),
@@ -217,8 +254,14 @@ export const trainingsApi = {
         shortage: { number: number; requested: number; found: number }[];
       }>("/teacher/trainings/pick", data)
       .then((r) => r.data),
-  create: (data: { linkId: string; title: string; examCode: string; taskIds: string[]; dueAt?: string }) =>
-    api.post<Training>("/teacher/trainings", data).then((r) => r.data),
+  create: (data: {
+    asHomework?: boolean;
+    linkId: string;
+    title: string;
+    examCode: string;
+    taskIds: string[];
+    dueAt?: string;
+  }) => api.post<Training>("/teacher/trainings", data).then((r) => r.data),
   teacherList: (linkId?: string) =>
     api.get<Training[]>("/teacher/trainings", { params: { linkId } }).then((r) => r.data),
   teacherGet: (id: string) => api.get<TeacherTraining>(`/teacher/trainings/${id}`).then((r) => r.data),

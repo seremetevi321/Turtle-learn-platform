@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { apiError } from "@/lib/bank";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
@@ -123,7 +125,12 @@ function HomeworkRow({ homework }: { homework: Homework }) {
         </p>
       )}
 
-      {homework.status === "ASSIGNED" && (
+      {homework.training && (
+        <Link href={`/student/trainings/${homework.training.id}`} className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark">
+          {homework.status === "CHECKED" ? "Посмотреть разбор" : "Решать на сайте"}
+        </Link>
+      )}
+      {!homework.training && (homework.status === "ASSIGNED" || homework.status === "OVERDUE") && (
         <div className="mt-3">
           <button
             onClick={() => setOpen((v) => !v)}
@@ -158,6 +165,7 @@ function HomeworkRow({ homework }: { homework: Homework }) {
               >
                 Отправить
               </button>
+              {submit.isError && <p role="alert" className="text-sm text-danger">{apiError(submit.error, "Не удалось отправить ответ")}</p>}
             </form>
           )}
         </div>

@@ -19,6 +19,11 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
  * обновляется и сокет подключается снова.
  */
 const sockets = new Map<string, Socket>();
+if (typeof window !== "undefined") {
+  useAuthStore.subscribe((now, before) => {
+    if (now.user?.id !== before.user?.id) closeChatSocket();
+  });
+}
 
 /** Сокет пространства имён сервера (`/chat`, `/board`) — один на вкладку */
 export function getNamespaceSocket(namespace: string): Socket {
@@ -38,8 +43,9 @@ export function getNamespaceSocket(namespace: string): Socket {
    */
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   const reconnectWithFreshToken = async () => {
-    if (retryTimer) return;
+    if (retryTimer || sockets.get(namespace) !== s) return;
     const token = await ensureFreshToken();
+    if (sockets.get(namespace) !== s) return;
     if (token) {
       s.connect();
     } else if (useAuthStore.getState().refreshToken) {

@@ -325,6 +325,7 @@ enum HomeworkStatus {
 }
 
 model Homework {
+  training    Training?
   id          String         @id @default(cuid())
   teacherId   String
   teacher     TeacherProfile @relation(fields: [teacherId], references: [id])
@@ -631,6 +632,8 @@ model BankTask {
   topic      String?
   /// Условие. Формулы — в LaTeX между $…$ (строчные) или $$…$$ (отдельной строкой)
   condition  String
+  /// Числовые данные чертежа для встроенного условия
+  diagram    Json?
   /// Картинки к условию — загруженные файлы
   images     String[]
   /// Файлы к заданию (информатика: txt, xlsx, csv…)
@@ -655,6 +658,7 @@ model BankTask {
   variantItems MockVariantItem[]
 
   @@index([examCode, number])
+  @@index([examCode, number, archivedAt, ownerTeacherId])
   @@index([ownerTeacherId])
   @@index([externalId])
 }
@@ -685,6 +689,9 @@ model Training {
   submittedAt DateTime?
   createdAt   DateTime  @default(now())
 
+  homeworkId String? @unique
+  homework   Homework? @relation(fields: [homeworkId], references: [id], onDelete: Cascade)
+
   /// Пробник: тренировка — это решение спецработы-пробника. После сдачи
   /// баллы по заданиям переносятся в её критерии.
   specialWorkId String?      @unique
@@ -701,6 +708,8 @@ model Training {
 }
 
 model TrainingItem {
+  /// Условие и ключ на момент выдачи. До сдачи доступны только публичные поля.
+  snapshot Json?
   id         String   @id @default(cuid())
   trainingId String
   training   Training @relation(fields: [trainingId], references: [id], onDelete: Cascade)

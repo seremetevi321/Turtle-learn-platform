@@ -3,6 +3,7 @@ import {
   Equals,
   IsEmail,
   IsIn,
+  IsByteLength,
   IsString,
   MaxLength,
   MinLength,
@@ -22,7 +23,7 @@ export class RegisterDto {
   @IsString()
   @MinLength(8, { message: 'Пароль — не короче 8 символов' })
   // bcrypt молча обрезает всё после 72 байт: длиннее — ложное чувство защиты
-  @MaxLength(72, { message: 'Пароль — не длиннее 72 символов' })
+  @IsByteLength(0, 72, { message: 'Пароль превышает 72 байта. Сократите его.' })
   password: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))

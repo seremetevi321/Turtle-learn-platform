@@ -98,8 +98,8 @@ export class BankListQueryDto {
   number?: number;
 
   @IsOptional()
-  @IsIn(['all', 'base', 'own'])
-  scope?: 'all' | 'base' | 'own';
+  @IsIn(['all', 'base', 'own', 'builtin'])
+  scope?: 'all' | 'base' | 'own' | 'builtin';
 
   @IsOptional()
   @IsString()

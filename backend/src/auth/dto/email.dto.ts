@@ -1,5 +1,11 @@
 import { Transform } from 'class-transformer';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsByteLength,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import { normalizeEmail } from './register.dto';
 
 export class ForgotPasswordDto {
@@ -20,6 +26,6 @@ export class ResetPasswordDto extends EmailTokenDto {
   @IsString()
   @MinLength(8, { message: 'Пароль — не короче 8 символов' })
   // bcrypt молча обрезает всё после 72 байт: длиннее — ложное чувство защиты
-  @MaxLength(72, { message: 'Пароль — не длиннее 72 символов' })
+  @IsByteLength(0, 72, { message: 'Пароль превышает 72 байта. Сократите его.' })
   newPassword: string;
 }

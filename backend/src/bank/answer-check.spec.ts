@@ -19,6 +19,34 @@ describe('автопроверка ответа', () => {
     expect(checkAnswer('abc', '0', AnswerType.NUMBER)).toBe(false);
   });
 
+  it('не засчитывает переполнение, исчезающе малые значения и соседние целые', () => {
+    for (const given of [
+      '9'.repeat(400) + '/1',
+      '1/' + '9'.repeat(400),
+      '1e-400',
+      '0.00000000001',
+    ]) {
+      expect(checkAnswer(given, '0', AnswerType.NUMBER)).toBe(false);
+    }
+    expect(checkAnswer('1000000001', '1000000000', AnswerType.NUMBER)).toBe(
+      false,
+    );
+  });
+
+  it('точно сравнивает десятичные дроби и большие целые', () => {
+    expect(checkAnswer('0,3/0,1', '3', AnswerType.NUMBER)).toBe(true);
+    expect(checkAnswer('1e-3', '1/1000', AnswerType.NUMBER)).toBe(true);
+    expect(
+      checkAnswer('9007199254740993', '9007199254740992', AnswerType.NUMBER),
+    ).toBe(false);
+    expect(checkAnswer('0.30000000000000001', '0.3', AnswerType.NUMBER)).toBe(
+      false,
+    );
+    expect(checkAnswer('0e99999999999', '0', AnswerType.NUMBER)).toBe(true);
+    expect(checkAnswer('1. 2.', '1 2', AnswerType.NUMBER_LIST)).toBe(true);
+    expect(checkAnswer('1,2', '-1 2', AnswerType.NUMBER_LIST)).toBe(false);
+  });
+
   it('несколько допустимых ответов через |', () => {
     expect(checkAnswer('-2', '3|-2', AnswerType.NUMBER)).toBe(true);
     expect(checkAnswer('4', '3|-2', AnswerType.NUMBER)).toBe(false);

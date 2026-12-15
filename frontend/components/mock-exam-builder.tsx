@@ -2,19 +2,15 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Check,
-  ChevronDown,
-  Globe,
-  Lock,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { Check, ChevronDown, Globe, Lock, RefreshCw, Trash2 } from "lucide-react";
 import { ExamSelect, useExams } from "@/components/exam-select";
 import { MathText } from "@/components/math-text";
 import { TaskBody } from "@/components/task-body";
 import {
   apiError,
+  replacementPlan,
+  swapTasks,
+  type BankScope,
   mockApi,
   trainingsApi,
   type BankTask,
@@ -27,7 +23,7 @@ const inputClass =
   "w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40";
 
 function defaultTitle(examTitle: string) {
-  return `Пробник ${examTitle.replace(/,.*$/, "")} от ${new Date().toLocaleDateString("ru-RU")}`;
+  return `Пробник ${examTitle} от ${new Date().toLocaleDateString("ru-RU")}`;
 }
 
 /**
@@ -35,11 +31,7 @@ function defaultTitle(examTitle: string) {
  * первой части, — его можно поправить, сохранить (для себя или для коллег)
  * и выдать сразу нескольким ученикам.
  */
-export function MockExamBuilder({
-  students,
-}: {
-  students: TeacherStudentLink[];
-}) {
+export function MockExamBuilder({ students }: { students: TeacherStudentLink[] }) {
   const [tab, setTab] = useState<"build" | "ready">("build");
   const { data: variants } = useQuery({
     queryKey: ["mock-variants"],
@@ -48,10 +40,7 @@ export function MockExamBuilder({
 
   return (
     <section className="sheet space-y-5 p-5">
-      <div
-        className="flex gap-1 rounded-xl bg-surface-muted p-1 sm:w-fit"
-        role="tablist"
-      >
+      <div className="flex gap-1 rounded-xl bg-surface-muted p-1 sm:w-fit" role="tablist">
         {(
           [
             { id: "build", label: "Собрать новый" },
@@ -68,9 +57,7 @@ export function MockExamBuilder({
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors sm:flex-none ${
-              tab === t.id
-                ? "bg-surface text-primary shadow-sm"
-                : "text-text-muted hover:text-foreground"
+              tab === t.id ? "bg-surface text-primary shadow-sm" : "text-text-muted hover:text-foreground"
             }`}
           >
             {t.label}
@@ -87,16 +74,11 @@ export function MockExamBuilder({
   );
 }
 
-function BuildVariant({
-  students,
-  onSaved,
-}: {
-  students: TeacherStudentLink[];
-  onSaved: () => void;
-}) {
+function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; onSaved: () => void }) {
   const queryClient = useQueryClient();
   const { data: exams } = useExams();
   const [examCode, setExamCode] = useState("EGE_MATH_PROFILE");
+  const [scope, setScope] = useState<BankScope>("builtin");
   const [forLink, setForLink] = useState("");
   const [tasks, setTasks] = useState<BankTask[] | null>(null);
   const [missing, setMissing] = useState<number[]>([]);
@@ -108,7 +90,9 @@ function BuildVariant({
     mutationFn: () =>
       trainingsApi.pick({
         linkId: forLink || undefined,
+        scope,
         examCode,
+        exclude: scope === "builtin" ? tasks?.map((t) => t.id) : undefined,
         plan: (exam?.numbers ?? []).map((n) => ({
           number: n.number,
           count: 1,
@@ -125,16 +109,15 @@ function BuildVariant({
     mutationFn: (task: BankTask) =>
       trainingsApi.pick({
         linkId: forLink || undefined,
+        scope,
         examCode,
-        plan: [{ number: task.number, count: 1 }],
+        plan: replacementPlan(tasks ?? [], task),
         exclude: tasks?.map((t) => t.id),
       }),
     onSuccess: (res, task) => {
-      const next = res.tasks[0];
-      if (next)
-        setTasks(
-          (prev) => prev?.map((t) => (t.id === task.id ? next : t)) ?? null,
-        );
+      if (!res.shortage.length && res.tasks.length) {
+        setTasks((prev) => prev && swapTasks(prev, task, res.tasks));
+      }
     },
   });
 
@@ -154,65 +137,89 @@ function BuildVariant({
     },
   });
 
+  const busy = pick.isPending || replace.isPending || save.isPending;
+
   return (
     <div className="space-y-4">
-      {exams && (
-        <ExamSelect
-          exams={exams}
-          value={examCode}
-          onChange={(code) => {
-            setExamCode(code);
-            setTasks(null);
-            setTitle("");
-          }}
-        />
-      )}
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          value={forLink}
-          onChange={(e) => setForLink(e.target.value)}
-          className="rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-          aria-label="С учётом ученика"
-        >
-          <option value="">Без учёта ученика</option>
-          {students.map((s) => (
-            <option key={s.id} value={s.id}>
-              Не повторять для: {s.student?.fullName}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={() => pick.mutate()}
-          disabled={pick.isPending || !exam}
-          className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
-        >
-          {pick.isPending
-            ? "Собираем…"
-            : tasks
-              ? "Собрать заново"
-              : `Собрать вариант (${exam?.numbers.length ?? 0} заданий)`}
-        </button>
-        {pick.isError && (
-          <span className="text-sm text-danger">
-            {apiError(pick.error, "Не удалось собрать")}
-          </span>
+      <fieldset disabled={busy} className="min-w-0 space-y-3">
+        {exams && (
+          <ExamSelect
+            exams={exams}
+            value={examCode}
+            onChange={(code) => {
+              setExamCode(code);
+              setScope(code.endsWith("_INF") ? "all" : "builtin");
+              setTasks(null);
+              setTitle("");
+            }}
+          />
         )}
-      </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            aria-label="Источник пробника"
+            value={scope}
+            onChange={(e) => {
+              setScope(e.target.value as BankScope);
+              setTasks(null);
+            }}
+            className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
+          >
+            {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
+            <option value="all">Весь банк</option>
+            <option value="base">Базовый банк</option>
+            <option value="own">Только мои</option>
+          </select>
+          <select
+            value={forLink}
+            onChange={(e) => {
+              setForLink(e.target.value);
+              setTasks(null);
+            }}
+            className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
+            aria-label="С учётом ученика"
+          >
+            <option value="">Без учёта ученика</option>
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>
+                Не повторять для: {s.student?.fullName}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => pick.mutate()}
+            disabled={pick.isPending || !exam}
+            className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
+          >
+            {pick.isPending
+              ? "Собираем…"
+              : tasks
+                ? "Собрать заново"
+                : `Собрать вариант (${exam?.numbers.length ?? 0} заданий)`}
+          </button>
+          {pick.isError && (
+            <span className="text-sm text-danger">{apiError(pick.error, "Не удалось собрать")}</span>
+          )}
+        </div>
 
+        {examCode === "OGE_MATH" && scope === "builtin" && (
+          <p className="text-sm text-text-muted">У заданий №1–5 общее условие. Заменить их можно вместе.</p>
+        )}
+      </fieldset>
+      {replace.isError && (
+        <p role="alert" className="text-sm text-danger">
+          {apiError(replace.error, "Не удалось заменить")}
+        </p>
+      )}
+      {replace.data?.shortage.length ? <p role="status">Других заданий этого номера нет.</p> : null}
       {tasks && (
         <>
           {missing.length > 0 && (
             <p className="rounded-xl bg-[var(--marker-yellow)]/20 px-4 py-3 text-sm">
-              В банке нет заданий: {missing.map((n) => `№${n}`).join(", ")}.
-              Вариант собран без них.
+              В банке нет заданий: {missing.map((n) => `№${n}`).join(", ")}. Вариант собран без них.
             </p>
           )}
-          <VariantTasks
-            tasks={tasks}
-            onReplace={(t) => replace.mutate(t)}
-            replacing={replace.isPending}
-          />
+          <VariantTasks tasks={tasks} onReplace={(t) => replace.mutate(t)} replacing={busy} />
 
           <div className="grid gap-3 border-t border-border-subtle pt-4 sm:grid-cols-[1fr_auto] sm:items-center">
             <input
@@ -224,17 +231,13 @@ function BuildVariant({
             />
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={isPublic}
-                  onChange={(e) => setIsPublic(e.target.checked)}
-                />
+                <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
                 Открыть коллегам
               </label>
               <button
                 type="button"
                 onClick={() => save.mutate()}
-                disabled={!title.trim() || save.isPending || tasks.length === 0}
+                disabled={!title.trim() || busy || tasks.length === 0}
                 className="rounded-xl border border-border-subtle px-4 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary disabled:opacity-60"
               >
                 {save.isPending ? "Сохраняем…" : "Сохранить вариант"}
@@ -242,9 +245,7 @@ function BuildVariant({
             </div>
           </div>
           {save.isError && (
-            <p className="text-sm text-danger">
-              {apiError(save.error, "Не удалось сохранить")}
-            </p>
+            <p className="text-sm text-danger">{apiError(save.error, "Не удалось сохранить")}</p>
           )}
 
           <AssignPanel
@@ -255,7 +256,7 @@ function BuildVariant({
               taskIds: tasks.map((t) => t.id),
             }}
             defaultLink={forLink}
-            disabled={!title.trim() || tasks.length === 0}
+            disabled={!title.trim() || busy || tasks.length === 0}
           />
         </>
       )}
@@ -288,41 +289,46 @@ function VariantTasks({
               className="min-w-0 flex-1 text-left"
               aria-expanded={open === task.id}
             >
-              {open !== task.id && (
-                <MathText
-                  text={task.condition}
-                  className="line-clamp-2 text-sm"
-                />
+              {task.topic && (
+                <span className="mb-1 block text-xs font-semibold text-primary">
+                  {task.topic}
+                  {task.seenBefore ? " · уже встречалось" : ""}
+                </span>
               )}
-              {open === task.id && (
-                <div className="text-sm">
-                  <TaskBody
-                    condition={task.condition}
-                    images={task.images}
-                    attachments={task.attachments}
-                  />
-                </div>
-              )}
+              {open !== task.id && <MathText text={task.condition} className="line-clamp-2 text-sm" />}
+              {open === task.id && <span className="text-xs text-text-muted">Свернуть условие</span>}
             </button>
-            <span className="shrink-0 text-right text-xs">
+            <span className="max-w-[25%] shrink-0 break-words text-right text-xs">
               <span className="block text-text-muted">ответ</span>
-              <b className="font-display text-sm">
-                {task.answer.split("|").join(" или ")}
-              </b>
+              <b className="font-display text-sm">{task.answer.split("|").join(" или ")}</b>
             </span>
             {onReplace && (
               <button
                 type="button"
                 onClick={() => onReplace(task)}
                 disabled={replacing}
-                aria-label={`Заменить задание №${task.number}`}
-                title="Заменить другим заданием этого номера"
+                aria-label={
+                  replacementPlan(tasks, task).length > 1
+                    ? "Заменить блок №1–5"
+                    : `Заменить задание №${task.number}`
+                }
+                title={replacementPlan(tasks, task).length > 1 ? "Заменить блок №1–5" : "Заменить задание"}
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-muted hover:bg-primary/10 hover:text-primary"
               >
                 <RefreshCw size={14} />
               </button>
             )}
           </div>
+          {open === task.id && (
+            <div className="mt-3 text-sm">
+              <TaskBody
+                diagram={task.diagram}
+                condition={task.condition}
+                images={task.images}
+                attachments={task.attachments}
+              />
+            </div>
+          )}
         </li>
       ))}
     </ol>
@@ -346,9 +352,7 @@ function AssignPanel({
   disabled?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<Set<string>>(
-    () => new Set(defaultLink ? [defaultLink] : []),
-  );
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(defaultLink ? [defaultLink] : []));
   const [dueAt, setDueAt] = useState("");
   const [done, setDone] = useState<number | null>(null);
 
@@ -387,11 +391,7 @@ function AssignPanel({
           <button
             type="button"
             onClick={() =>
-              setSelected(
-                selected.size === students.length
-                  ? new Set()
-                  : new Set(students.map((s) => s.id)),
-              )
+              setSelected(selected.size === students.length ? new Set() : new Set(students.map((s) => s.id)))
             }
             className="text-xs font-semibold text-primary hover:underline"
           >
@@ -416,9 +416,7 @@ function AssignPanel({
             {s.student?.fullName}
           </button>
         ))}
-        {students.length === 0 && (
-          <span className="text-sm text-text-muted">Пока нет учеников</span>
-        )}
+        {students.length === 0 && <span className="text-sm text-text-muted">Пока нет учеников</span>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -458,36 +456,24 @@ function AssignPanel({
           </span>
         )}
         {assign.isError && (
-          <span className="text-sm text-danger">
-            {apiError(assign.error, "Не удалось выдать")}
-          </span>
+          <span className="text-sm text-danger">{apiError(assign.error, "Не удалось выдать")}</span>
         )}
       </div>
     </div>
   );
 }
 
-function ReadyVariants({
-  students,
-  variants,
-}: {
-  students: TeacherStudentLink[];
-  variants: MockVariant[];
-}) {
+function ReadyVariants({ students, variants }: { students: TeacherStudentLink[]; variants: MockVariant[] }) {
   const { data: exams } = useExams();
   const [examCode, setExamCode] = useState<string | null>(null);
-  const shown = examCode
-    ? variants.filter((v) => v.examCode === examCode)
-    : variants;
-  const usedExams = (exams ?? []).filter((e) =>
-    variants.some((v) => v.examCode === e.code),
-  );
+  const shown = examCode ? variants.filter((v) => v.examCode === examCode) : variants;
+  const usedExams = (exams ?? []).filter((e) => variants.some((v) => v.examCode === e.code));
 
   if (variants.length === 0) {
     return (
       <p className="text-sm text-text-muted">
-        Сохранённых вариантов пока нет. Соберите вариант и нажмите «Сохранить
-        вариант» — он появится здесь, и его можно будет выдавать снова.
+        Сохранённых вариантов пока нет. Соберите вариант и нажмите «Сохранить вариант» — он появится здесь, и
+        его можно будет выдавать снова.
       </p>
     );
   }
@@ -545,11 +531,9 @@ function VariantRow({
     queryFn: () => mockApi.variant(variant.id),
     enabled: open === "tasks",
   });
-  const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: ["mock-variants"] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["mock-variants"] });
   const togglePublic = useMutation({
-    mutationFn: () =>
-      mockApi.updateVariant(variant.id, { isPublic: !variant.isPublic }),
+    mutationFn: () => mockApi.updateVariant(variant.id, { isPublic: !variant.isPublic }),
     onSuccess: refresh,
   });
   const remove = useMutation({
@@ -565,9 +549,7 @@ function VariantRow({
           <p className="text-xs text-text-muted">
             {examTitle}, {variant._count?.items ?? 0} заданий,{" "}
             {variant.own ? "ваш вариант" : `автор: ${variant.author?.fullName}`}
-            {variant._count?.trainings
-              ? `, выдан ${variant._count.trainings} раз`
-              : ""}
+            {variant._count?.trainings ? `, выдан ${variant._count.trainings} раз` : ""}
           </p>
         </div>
         {variant.isPublic ? (
@@ -585,11 +567,7 @@ function VariantRow({
             onClick={() => setOpen(open === "tasks" ? "none" : "tasks")}
             className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-text-muted hover:bg-surface-muted hover:text-foreground"
           >
-            Задания{" "}
-            <ChevronDown
-              size={13}
-              className={open === "tasks" ? "rotate-180" : ""}
-            />
+            Задания <ChevronDown size={13} className={open === "tasks" ? "rotate-180" : ""} />
           </button>
           <button
             type="button"
@@ -611,11 +589,7 @@ function VariantRow({
               <button
                 type="button"
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      "Удалить вариант? Уже выданные пробники останутся у учеников.",
-                    )
-                  )
+                  if (window.confirm("Удалить вариант? Уже выданные пробники останутся у учеников."))
                     remove.mutate();
                 }}
                 aria-label="Удалить вариант"
@@ -638,10 +612,7 @@ function VariantRow({
       )}
       {open === "assign" && (
         <div className="border-t border-border-subtle p-3">
-          <AssignPanel
-            students={students}
-            payload={{ title: variant.title, variantId: variant.id }}
-          />
+          <AssignPanel students={students} payload={{ title: variant.title, variantId: variant.id }} />
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { AnswerType, Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
-import * as JSZip from 'jszip';
+import { archive, readEntry } from './archive';
 import { basename, extname } from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfileResolverService } from '../common/profile-resolver.service';
@@ -209,7 +209,7 @@ export class BankImportService {
     if (options.examCode && !defaultExam) {
       throw new BadRequestException('Неизвестный экзамен');
     }
-    const { workbookBuffer, extraFiles } = await this.unpack(upload);
+    const { workbook, extraFiles } = await this.unpack(upload);
     const findFile = (name: string) => {
       const key = name
         .replace(/\\/g, '/')
@@ -217,7 +217,7 @@ export class BankImportService {
         .toLowerCase();
       return extraFiles.get(key) ?? extraFiles.get(basename(key));
     };
-    const sheets = await readXlsx(await JSZip.loadAsync(workbookBuffer));
+    const sheets = await readXlsx(workbook);
 
     const report: ImportReport = {
       dryRun: options.dryRun,
@@ -244,7 +244,10 @@ export class BankImportService {
         return col ? (sheet.cells.get(r)?.get(col) ?? '').trim() : '';
       };
 
-      for (let r = headerRow + 1; r <= sheet.maxRow; r++) {
+      const rows = new Set([...sheet.cells.keys(), ...sheet.images.keys()]);
+      for (const r of [...rows]
+        .filter((r) => Number.isSafeInteger(r) && r > headerRow)
+        .sort((a, b) => a - b)) {
         if (parsed.length + report.errors.length >= MAX_ROWS) {
           report.warnings.push(
             `Обработаны первые ${MAX_ROWS} строк — остальные загрузите отдельным файлом`,
@@ -400,6 +403,7 @@ export class BankImportService {
     const existingByExt = new Map(existing.map((e) => [e.externalId, e.id]));
     const seenInFile = new Set<string>();
 
+    const saved = new Map<ImageBlob, Promise<string>>();
     for (const row of parsed) {
       const existingId = existingByExt.get(row.externalId);
       const duplicateInFile = seenInFile.has(row.externalId);
@@ -428,8 +432,20 @@ export class BankImportService {
         continue;
       }
 
-      const save = (blob: ImageBlob) =>
-        saveUploadBuffer(this.prisma, userId, blob.buffer, blob.ext, blob.name);
+      const save = (blob: ImageBlob) => {
+        if (!saved.has(blob))
+          saved.set(
+            blob,
+            saveUploadBuffer(
+              this.prisma,
+              userId,
+              blob.buffer,
+              blob.ext,
+              blob.name,
+            ),
+          );
+        return saved.get(blob)!;
+      };
       const data = {
         examCode: row.exam.code,
         number: row.number,
@@ -460,17 +476,8 @@ export class BankImportService {
   /** xlsx как есть или zip: таблица + файлы к заданиям */
   private async unpack(upload: { buffer: Buffer; originalname: string }) {
     const extraFiles = new Map<string, ImageBlob>();
-    let zip: JSZip;
-    try {
-      zip = await JSZip.loadAsync(upload.buffer);
-    } catch {
-      throw new BadRequestException(
-        'Не получилось открыть файл: нужна таблица .xlsx или zip-архив с ней',
-      );
-    }
-    if (zip.file('xl/workbook.xml')) {
-      return { workbookBuffer: upload.buffer, extraFiles };
-    }
+    const zip = await archive(upload.buffer);
+    if (zip.file('xl/workbook.xml')) return { workbook: zip, extraFiles };
     const entries = Object.values(zip.files).filter(
       (f) => !f.dir && !f.name.startsWith('__MACOSX/'),
     );
@@ -490,7 +497,7 @@ export class BankImportService {
       if (entry === table) continue;
       const name = basename(entry.name);
       const blob = {
-        buffer: await entry.async('nodebuffer'),
+        buffer: await readEntry(zip, entry),
         ext: extname(name).toLowerCase(),
         name,
       };
@@ -505,7 +512,10 @@ export class BankImportService {
       if (blob && !extraFiles.has(key)) extraFiles.set(key, blob);
     }
     return {
-      workbookBuffer: await table.async('nodebuffer'),
+      workbook: await archive(
+        await readEntry(zip, table, 100 * 1024 * 1024),
+        zip,
+      ),
       extraFiles,
     };
   }

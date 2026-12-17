@@ -1,4 +1,6 @@
 "use client";
+import { VariantShortage, useVariants, Preview } from "./variants";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -79,16 +81,17 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
   const { data: exams } = useExams();
   const [examCode, setExamCode] = useState("EGE_MATH_PROFILE");
   const [scope, setScope] = useState<BankScope>("builtin");
-  const [forLink, setForLink] = useState("");
-  const [tasks, setTasks] = useState<BankTask[] | null>(null);
-  const [missing, setMissing] = useState<number[]>([]);
+  const [forLink, setForLink] = useState(useSearchParams().get("link") ?? "");
+  const variants = useVariants(scope);
+  const { items: tasks, setItems: setTasks } = variants;
+  const missing = variants.shortage.map((s) => s.number);
   const [title, setTitle] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const exam = exams?.find((e) => e.code === examCode);
 
   const pick = useMutation({
     mutationFn: () =>
-      trainingsApi.pick({
+      variants.generate({
         linkId: forLink || undefined,
         scope,
         examCode,
@@ -98,9 +101,7 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
           count: 1,
         })),
       }),
-    onSuccess: (res) => {
-      setTasks(res.tasks);
-      setMissing(res.shortage.map((s) => s.number));
+    onSuccess: () => {
       if (!title && exam) setTitle(defaultTitle(exam.title));
     },
   });
@@ -112,7 +113,8 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
         scope,
         examCode,
         plan: replacementPlan(tasks ?? [], task),
-        exclude: tasks?.map((t) => t.id),
+        exclude: variants.exclude,
+        level: variants.level,
       }),
     onSuccess: (res, task) => {
       if (!res.shortage.length && res.tasks.length) {
@@ -124,16 +126,17 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
   const save = useMutation({
     mutationFn: () =>
       mockApi.saveVariant({
-        title: title.trim(),
+        title: variants.name(title.trim()),
         examCode,
         taskIds: tasks!.map((t) => t.id),
         isPublic,
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["mock-variants"] });
-      setTasks(null);
-      setTitle("");
-      onSaved();
+      if (!variants.finish()) {
+        setTitle("");
+        onSaved();
+      }
     },
   });
 
@@ -198,10 +201,16 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
                 : `Собрать вариант (${exam?.numbers.length ?? 0} заданий)`}
           </button>
           {pick.isError && (
-            <span className="text-sm text-danger">{apiError(pick.error, "Не удалось собрать")}</span>
+            <span className="text-sm text-danger">
+              {apiError(
+                pick.error,
+                pick.error instanceof VariantShortage ? pick.error.message : "Не удалось собрать",
+              )}
+            </span>
           )}
         </div>
 
+        {variants.controls}
         {examCode === "OGE_MATH" && scope === "builtin" && (
           <p className="text-sm text-text-muted">У заданий №1–5 общее условие. Заменить их можно вместе.</p>
         )}
@@ -214,6 +223,8 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
       {replace.data?.shortage.length ? <p role="status">Других заданий этого номера нет.</p> : null}
       {tasks && (
         <>
+          {variants.toolbar(title, busy)}
+          {save.isSuccess && <p role="status">Вариант сохранён</p>}
           {missing.length > 0 && (
             <p className="rounded-xl bg-[var(--marker-yellow)]/20 px-4 py-3 text-sm">
               В банке нет заданий: {missing.map((n) => `№${n}`).join(", ")}. Вариант собран без них.
@@ -249,9 +260,10 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
           )}
 
           <AssignPanel
+            key={tasks.map((t) => t.id).join(",")}
             students={students}
             payload={{
-              title: title.trim(),
+              title: variants.name(title.trim()),
               examCode,
               taskIds: tasks.map((t) => t.id),
             }}
@@ -604,7 +616,10 @@ function VariantRow({
       {open === "tasks" && (
         <div className="border-t border-border-subtle p-3">
           {detail?.items ? (
-            <VariantTasks tasks={detail.items.map((i) => i.task)} />
+            <>
+              <Preview title={variant.title} tasks={detail.items.map((i) => i.task)} />
+              <VariantTasks tasks={detail.items.map((i) => i.task)} />
+            </>
           ) : (
             <p className="text-sm text-text-muted">Загружаем…</p>
           )}

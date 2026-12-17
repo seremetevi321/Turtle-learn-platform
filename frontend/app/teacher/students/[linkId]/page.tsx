@@ -1,4 +1,5 @@
 "use client";
+import { Retry, Failure } from "@/components/feedback";
 
 import { use, useState } from "react";
 import Link from "next/link";
@@ -6,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
+import { StudentBrief } from "@/components/student-brief";
 import { StudentStatsPanel } from "@/components/student-stats";
 import { BoardsPanel } from "@/components/boards-panel";
 import { Avatar } from "@/components/avatar";
@@ -14,18 +16,34 @@ import { WEEKDAY_LABELS, minutesToTime, timeToMinutes } from "@/lib/dates";
 
 const DURATIONS = [30, 45, 60, 90, 120];
 
-export default function StudentProfileForTeacher({
-  params,
-}: {
-  params: Promise<{ linkId: string }>;
-}) {
+export default function StudentProfileForTeacher({ params }: { params: Promise<{ linkId: string }> }) {
   const { linkId } = use(params);
 
-  const { data: students } = useQuery({
+  const {
+    data: students,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["teacher-students"],
     queryFn: linksApi.myStudents,
   });
   const link = students?.find((s) => s.id === linkId);
+  if (isError) return <Retry retry={refetch} />;
+  if (!students)
+    return (
+      <p role="status" className="p-6">
+        Загружаем карточку…
+      </p>
+    );
+  if (!link)
+    return (
+      <div className="sheet p-5 m-5">
+        Карточка недоступна.{" "}
+        <Link className="text-primary" href="/teacher/students">
+          Вернуться к ученикам
+        </Link>
+      </div>
+    );
 
   return (
     <div>
@@ -38,11 +56,9 @@ export default function StudentProfileForTeacher({
         </Link>
       </div>
 
-      <PageHeader
-        title={link?.student?.fullName ?? "Ученик"}
-        subtitle={link?.student?.grade ?? undefined}
-      />
+      <PageHeader title={link?.student?.fullName ?? "Ученик"} subtitle={link?.student?.grade ?? undefined} />
 
+      {link && <StudentBrief link={link} />}
       <div className="px-6 md:px-10 pb-10 grid lg:grid-cols-2 gap-6 items-start">
         <div className="space-y-6">
           <div className="sheet p-5">
@@ -51,14 +67,13 @@ export default function StudentProfileForTeacher({
               <div>
                 <p className="font-display font-semibold">{link?.student?.fullName}</p>
                 <p className="text-sm text-text-muted">
-                  Занимаетесь с{" "}
-                  {link ? new Date(link.createdAt).toLocaleDateString("ru-RU") : "—"}
+                  Занимаетесь с {link ? new Date(link.createdAt).toLocaleDateString("ru-RU") : "—"}
                 </p>
               </div>
             </div>
           </div>
 
-          <section className="sheet p-4">
+          <section id="boards" className="sheet p-4">
             <h2 className="px-3 pb-2 font-display font-semibold">Доски</h2>
             <BoardsPanel linkId={linkId} canManage />
           </section>
@@ -102,8 +117,7 @@ function NotesPanel({ linkId }: { linkId: string }) {
 
   const { data: notes } = useQuery({
     queryKey: ["notes", linkId],
-    queryFn: () =>
-      linksApi.listNotes(linkId) as Promise<{ id: string; text: string; createdAt: string }[]>,
+    queryFn: () => linksApi.listNotes(linkId) as Promise<{ id: string; text: string; createdAt: string }[]>,
   });
 
   const addNote = useMutation({
@@ -139,6 +153,7 @@ function NotesPanel({ linkId }: { linkId: string }) {
         >
           Добавить
         </button>
+        <Failure error={addNote.error} />
       </form>
 
       <ul className="mt-4 space-y-3">
@@ -218,8 +233,8 @@ function WeeklyScheduleCard({ linkId }: { linkId: string }) {
     <div className="sheet p-5">
       <h3 className="font-display font-semibold">Постоянное расписание</h3>
       <p className="mt-1 text-xs text-text-muted">
-        Занимаетесь в одни и те же дни? Добавьте слоты — занятия сами появятся в календаре на
-        8 недель вперёд, их не нужно создавать каждую неделю руками.
+        Занимаетесь в одни и те же дни? Добавьте слоты — занятия сами появятся в календаре на 8 недель вперёд,
+        их не нужно создавать каждую неделю руками.
       </p>
 
       <form
@@ -301,6 +316,7 @@ function WeeklyScheduleCard({ linkId }: { linkId: string }) {
         </button>
       </form>
 
+      <Failure error={create.error ?? regenerate.error ?? remove.error} />
       {message && <p className="mt-3 text-sm font-medium text-mint">{message}</p>}
 
       <ul className="mt-5 space-y-2">
@@ -370,8 +386,8 @@ function ArchiveCard({ linkId, studentName }: { linkId: string; studentName: str
     <div className="rounded-[18px] border border-dashed border-border-subtle p-5">
       <h3 className="font-semibold">Завершить занятия</h3>
       <p className="mt-1 text-sm text-text-muted">
-        Будущие уроки и постоянное расписание удалятся, переписка станет только для
-        чтения. Проведённые занятия, оценки и финансы сохранятся.
+        Будущие уроки и постоянное расписание удалятся, переписка станет только для чтения. Проведённые
+        занятия, оценки и финансы сохранятся.
       </p>
       {confirming ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -398,9 +414,7 @@ function ArchiveCard({ linkId, studentName }: { linkId: string; studentName: str
           Завершить занятия
         </button>
       )}
-      {archive.isError && (
-        <p className="mt-2 text-sm text-danger">Не получилось — попробуйте ещё раз.</p>
-      )}
+      {archive.isError && <p className="mt-2 text-sm text-danger">Не получилось — попробуйте ещё раз.</p>}
     </div>
   );
 }

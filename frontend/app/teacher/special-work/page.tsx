@@ -1,14 +1,13 @@
 "use client";
+import { Retry, Failure } from "@/components/feedback";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { FileAttachField } from "@/components/file-attach-field";
 import { TopicsField } from "@/components/topics-field";
-import {
-  CriteriaEditor,
-  type CriterionDraft,
-} from "@/components/criteria-editor";
+import { CriteriaEditor, type CriterionDraft } from "@/components/criteria-editor";
 import { MockExamBuilder } from "@/components/mock-exam-builder";
 import { CriteriaCells } from "@/components/criteria-cells";
 import { linksApi, specialWorkApi, workMaxScore } from "@/lib/endpoints";
@@ -28,13 +27,21 @@ export default function TeacherSpecialWorkPage() {
     queryKey: ["teacher-students"],
     queryFn: linksApi.myStudents,
   });
-  const { data: works, isLoading } = useQuery({
+  const {
+    data: works,
+    isLoading,
+    isError: failed,
+    refetch,
+  } = useQuery({
     queryKey: ["teacher-special-work"],
     queryFn: specialWorkApi.teacherList,
   });
 
-  const [mode, setMode] = useState<"manual" | "bank">("manual");
-  const [linkId, setLinkId] = useState("");
+  const [mode, setMode] = useState<"manual" | "bank">(
+    useSearchParams().get("bank") === "1" ? "bank" : "manual",
+  );
+  const params = useSearchParams();
+  const [linkId, setLinkId] = useState(params.get("link") ?? "");
   const [type, setType] = useState<SpecialWorkType>("MOCK_EXAM");
   const [scale, setScale] = useState<ScoreScale>("POINTS_100");
   const [title, setTitle] = useState("");
@@ -55,9 +62,7 @@ export default function TeacherSpecialWorkPage() {
 
   // Темы, которые уже встречались — подсказки, чтобы не плодить «производная»
   // и «производные» как разные темы
-  const topicSuggestions = [
-    ...new Set((works ?? []).flatMap((w) => w.topics ?? [])),
-  ];
+  const topicSuggestions = [...new Set((works ?? []).flatMap((w) => w.topics ?? []))];
 
   const create = useMutation({
     mutationFn: () =>
@@ -85,9 +90,7 @@ export default function TeacherSpecialWorkPage() {
     },
   });
 
-  const sorted = works
-    ? [...works].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-    : [];
+  const sorted = works ? [...works].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)) : [];
 
   return (
     <div>
@@ -115,9 +118,7 @@ export default function TeacherSpecialWorkPage() {
               aria-selected={mode === m.id}
               onClick={() => setMode(m.id)}
               className={`flex-1 rounded-xl px-4 py-2 text-sm font-semibold transition-colors sm:flex-none ${
-                mode === m.id
-                  ? "bg-surface text-primary shadow-sm"
-                  : "text-text-muted hover:text-foreground"
+                mode === m.id ? "bg-surface text-primary shadow-sm" : "text-text-muted hover:text-foreground"
               }`}
             >
               {m.label}
@@ -126,9 +127,7 @@ export default function TeacherSpecialWorkPage() {
         </div>
 
         {mode === "bank" ? (
-          <MockExamBuilder
-            students={(students ?? []).filter((s) => s.status === "ACTIVE")}
-          />
+          <MockExamBuilder students={(students ?? []).filter((s) => s.status === "ACTIVE")} />
         ) : (
           <form
             onSubmit={(e) => {
@@ -201,19 +200,11 @@ export default function TeacherSpecialWorkPage() {
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3">
-              <FileAttachField
-                attachment={attachment}
-                onChange={setAttachment}
-                label="Прикрепить условие"
-              />
+              <FileAttachField attachment={attachment} onChange={setAttachment} label="Прикрепить условие" />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3">
-              <TopicsField
-                topics={topics}
-                onChange={setTopics}
-                suggestions={topicSuggestions}
-              />
+              <TopicsField topics={topics} onChange={setTopics} suggestions={topicSuggestions} />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3 border-t border-border-subtle pt-4">
@@ -232,18 +223,21 @@ export default function TeacherSpecialWorkPage() {
             >
               Назначить работу
             </button>
+            <Failure error={create.error} />
+            {create.isSuccess && <p role="status">Работа назначена</p>}
           </form>
         )}
 
         <div className="mt-6 space-y-3">
+          {failed && <Retry retry={refetch} />}
           {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
           {sorted.map((work) => (
-            <WorkRow key={work.id} work={work} />
+            <div key={work.id} id={"work-" + work.id}>
+              <WorkRow work={work} />
+            </div>
           ))}
-          {sorted.length === 0 && !isLoading && (
-            <p className="text-sm text-text-muted">
-              Пока нет назначенных спецработ.
-            </p>
+          {sorted.length === 0 && !failed && !isLoading && (
+            <p className="text-sm text-text-muted">Пока нет назначенных спецработ.</p>
           )}
         </div>
       </div>
@@ -255,23 +249,15 @@ function WorkRow({ work }: { work: SpecialWork }) {
   const queryClient = useQueryClient();
   const [score, setScore] = useState(work.score?.toString() ?? "");
   const [feedback, setFeedback] = useState(work.feedback ?? "");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useSearchParams().get("focus") === work.id);
   const max = workMaxScore(work);
   const byCriteria = (work.criteria?.length ?? 0) > 0;
 
   // Баллы по критериям: ключ — id критерия, значение — строка из поля ввода
   const [points, setPoints] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      (work.criteria ?? []).map((c) => [
-        c.id,
-        c.awardedPoints?.toString() ?? "",
-      ]),
-    ),
+    Object.fromEntries((work.criteria ?? []).map((c) => [c.id, c.awardedPoints?.toString() ?? ""])),
   );
-  const criteriaTotal = (work.criteria ?? []).reduce(
-    (sum, c) => sum + (Number(points[c.id]) || 0),
-    0,
-  );
+  const criteriaTotal = (work.criteria ?? []).reduce((sum, c) => sum + (Number(points[c.id]) || 0), 0);
   const allCriteriaFilled = (work.criteria ?? []).every(
     (c) => points[c.id] !== undefined && points[c.id] !== "",
   );
@@ -293,10 +279,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
     },
   });
 
-  const statusMap: Record<
-    string,
-    { label: string; className: string; accent: string }
-  > = {
+  const statusMap: Record<string, { label: string; className: string; accent: string }> = {
     ASSIGNED: {
       label: "Назначено",
       className: "bg-yellow/20 text-warning",
@@ -322,10 +305,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
   const auto = Boolean(work.training);
 
   return (
-    <div
-      className="sheet marked p-4"
-      style={{ "--marker-accent": status.accent } as React.CSSProperties}
-    >
+    <div className="sheet marked p-4" style={{ "--marker-accent": status.accent } as React.CSSProperties}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
@@ -337,19 +317,14 @@ function WorkRow({ work }: { work: SpecialWork }) {
           {work.topics?.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {work.topics.map((topic) => (
-                <span
-                  key={topic}
-                  className="rounded-md bg-surface-muted px-2 py-0.5 text-xs text-text-muted"
-                >
+                <span key={topic} className="rounded-md bg-surface-muted px-2 py-0.5 text-xs text-text-muted">
                   {topic}
                 </span>
               ))}
             </div>
           )}
         </div>
-        <span
-          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${status.className}`}
-        >
+        <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${status.className}`}>
           {auto && work.status === "ASSIGNED" ? "Решает" : status.label}
         </span>
       </div>
@@ -357,9 +332,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
       {work.status === "SUBMITTED" && (
         <div className="mt-3">
           {work.submissionText && (
-            <p className="text-sm rounded-xl bg-surface-muted p-3">
-              {work.submissionText}
-            </p>
+            <p className="text-sm rounded-xl bg-surface-muted p-3">{work.submissionText}</p>
           )}
           {work.submissionFiles.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
@@ -398,9 +371,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
                       <span className="w-8 shrink-0 font-display text-sm font-bold text-text-muted">
                         К{i + 1}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm">
-                        {criterion.title}
-                      </span>
+                      <span className="min-w-0 flex-1 truncate text-sm">{criterion.title}</span>
                       <input
                         type="number"
                         min={0}
@@ -415,9 +386,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
                         aria-label={`Балл за критерий ${i + 1}`}
                         className="w-16 shrink-0 rounded-xl border border-border-subtle px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
                       />
-                      <span className="w-12 shrink-0 text-sm text-text-muted">
-                        из {criterion.maxPoints}
-                      </span>
+                      <span className="w-12 shrink-0 text-sm text-text-muted">из {criterion.maxPoints}</span>
                     </div>
                   ))}
                   <p className="border-t border-border-subtle pt-2 text-sm">
@@ -451,18 +420,15 @@ function WorkRow({ work }: { work: SpecialWork }) {
                 />
                 <button
                   type="submit"
-                  disabled={
-                    grade.isPending || (byCriteria && !allCriteriaFilled)
-                  }
+                  disabled={grade.isPending || (byCriteria && !allCriteriaFilled)}
                   className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60 transition-colors"
                 >
                   Сохранить
                 </button>
               </div>
+              <Failure error={grade.error} />
               {byCriteria && !allCriteriaFilled && (
-                <p className="text-xs text-text-muted">
-                  Проставьте балл по каждому критерию.
-                </p>
+                <p className="text-xs text-text-muted">Проставьте балл по каждому критерию.</p>
               )}
             </form>
           )}
@@ -515,8 +481,7 @@ function FeedbackField({ work }: { work: SpecialWork }) {
   const [text, setText] = useState(work.feedback ?? "");
   const save = useMutation({
     mutationFn: () => specialWorkApi.setFeedback(work.id, text),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["teacher-special-work"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["teacher-special-work"] }),
   });
   const changed = text.trim() !== (work.feedback ?? "");
   return (
@@ -541,6 +506,7 @@ function FeedbackField({ work }: { work: SpecialWork }) {
       >
         {save.isSuccess && !changed ? "Сохранено" : "Сохранить"}
       </button>
+      <Failure error={save.error} />
     </form>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +13,8 @@ export default function TeacherLibraryPage() {
     queryFn: linksApi.myStudents,
   });
 
-  const [linkId, setLinkId] = useState("");
+  const params = useSearchParams();
+  const [linkId, setLinkId] = useState(params.get("link") ?? "");
   const activeLinkId = linkId || students?.[0]?.id || "";
 
   return (

@@ -246,6 +246,7 @@ export const trainingsApi = {
     examCode: string;
     plan: { number: number; count: number }[];
     scope?: BankScope;
+    level?: "basic" | "advanced";
     exclude?: string[];
   }) =>
     api

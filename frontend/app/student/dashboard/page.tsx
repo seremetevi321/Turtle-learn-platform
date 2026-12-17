@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { trainingsApi } from "@/lib/bank";
+import { specialWorkApi } from "@/lib/endpoints";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Video, Flame, CheckCircle2 } from "lucide-react";
@@ -8,14 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { WeeklyCheckIn } from "@/components/weekly-check-in";
 import { Sheet, SheetTitle } from "@/components/surfaces";
 import { Turtle, TurtleEmpty } from "@/components/turtle";
-import {
-  homeworkApi,
-  invitesApi,
-  linksApi,
-  profileApi,
-  publicApi,
-  scheduleApi,
-} from "@/lib/endpoints";
+import { homeworkApi, invitesApi, linksApi, profileApi, publicApi, scheduleApi } from "@/lib/endpoints";
 
 export default function StudentDashboardPage() {
   const { data: profile } = useQuery({
@@ -30,15 +26,13 @@ export default function StudentDashboardPage() {
     queryKey: ["student-lessons"],
     queryFn: scheduleApi.studentLessons,
   });
-  const { data: homework } = useQuery({
+  const { data: homework, isError: homeworkFailed } = useQuery({
     queryKey: ["student-homework"],
     queryFn: homeworkApi.studentList,
   });
 
   const upcoming = lessons
-    ?.filter(
-      (l) => l.status === "SCHEDULED" && new Date(l.startAt) > new Date(),
-    )
+    ?.filter((l) => l.status === "SCHEDULED" && new Date(l.startAt) > new Date())
     .sort((a, b) => +new Date(a.startAt) - +new Date(b.startAt));
   const nextLesson = upcoming?.[0];
 
@@ -48,18 +42,27 @@ export default function StudentDashboardPage() {
   endOfTomorrow.setHours(23, 59, 59, 999);
   const soon = upcoming?.filter((l) => new Date(l.startAt) <= endOfTomorrow);
 
-  const pending = homework?.filter(
-    (h) => h.status === "ASSIGNED" || h.status === "OVERDUE",
-  );
+  const pending = homework?.filter((h) => h.status === "ASSIGNED" || h.status === "OVERDUE");
+  const extra = useQuery({ queryKey: ["student-special-work"], queryFn: specialWorkApi.studentList });
+  const drills = useQuery({ queryKey: ["student-trainings"], queryFn: trainingsApi.studentList });
+  const todo =
+    pending && extra.data && drills.data
+      ? [
+          ...pending.map((w) => ({ ...w, href: "/student/homework?focus=" + w.id })),
+          ...extra.data
+            .filter((w) => w.status === "ASSIGNED" || w.status === "OVERDUE")
+            .map((w) => ({ ...w, href: "/student/special-work?focus=" + w.id })),
+          ...drills.data
+            .filter((w) => w.status === "ASSIGNED")
+            .map((w) => ({ ...w, href: "/student/trainings/" + w.id })),
+        ].sort((a, b) => (a.dueAt ?? "z").localeCompare(b.dueAt ?? "z"))
+      : undefined;
   const done = homework?.filter((h) => h.status === "CHECKED").length ?? 0;
   const total = homework?.length ?? 0;
   const completionRate = total > 0 ? Math.round((done / total) * 100) : 0;
 
   const minutesUntil = nextLesson
-    ? Math.max(
-        0,
-        Math.round((+new Date(nextLesson.startAt) - +new Date()) / 60000),
-      )
+    ? Math.max(0, Math.round((+new Date(nextLesson.startAt) - +new Date()) / 60000))
     : null;
 
   const firstName = profile?.fullName?.split(" ")[0] ?? "";
@@ -102,10 +105,7 @@ export default function StudentDashboardPage() {
               </p>
               <h2 className="mt-1.5 max-w-[78%] font-display text-2xl md:text-[1.75rem] font-extrabold text-white">
                 {nextLesson.subject ?? "Занятие"}
-                <span className="text-white/55">
-                  {" "}
-                  · {nextLesson.teacher?.fullName}
-                </span>
+                <span className="text-white/55"> · {nextLesson.teacher?.fullName}</span>
               </h2>
               {nextLesson.meetingUrl && (
                 <a
@@ -137,11 +137,7 @@ export default function StudentDashboardPage() {
             перекрывает — получается, что она выглядывает из-за края. */}
         <div className="relative">
           {completionRate === 100 && total > 0 && (
-            <Turtle
-              pose="peek"
-              size={62}
-              className="pointer-events-none absolute -top-8 right-5"
-            />
+            <Turtle pose="peek" size={62} className="pointer-events-none absolute -top-8 right-5" />
           )}
           <div className="sheet relative p-6">
             <p className="text-sm text-text-muted">Домашние задания</p>
@@ -154,12 +150,17 @@ export default function StudentDashboardPage() {
                 style={{ width: `${completionRate}%` }}
               />
             </div>
-            {pending && pending.length > 0 ? (
-              <p className="mt-3 flex items-center gap-1.5 text-sm text-coral">
-                <Flame size={14} />
-                {pending.length}{" "}
-                {pending.length === 1 ? "задание ждёт" : "заданий ждут"} сдачи
+            {homeworkFailed ? (
+              <p role="alert">Не удалось загрузить задания</p>
+            ) : !pending ? (
+              <p role="status" className="text-sm mt-3">
+                Загружаем задания…
               </p>
+            ) : pending.length > 0 ? (
+              <a href="#todo" className="mt-3 flex items-center gap-1.5 text-sm text-coral">
+                <Flame size={14} />
+                Осталось сдать · {pending.length}
+              </a>
             ) : (
               <p className="mt-3 flex items-center gap-1.5 text-sm text-mint">
                 <CheckCircle2 size={14} />
@@ -183,8 +184,7 @@ export default function StudentDashboardPage() {
                   {lesson.subject ?? "Занятие"} — {lesson.teacher?.fullName}
                 </span>
                 <span className="text-text-muted">
-                  {new Date(lesson.startAt).toDateString() ===
-                  new Date().toDateString()
+                  {new Date(lesson.startAt).toDateString() === new Date().toDateString()
                     ? "Сегодня"
                     : "Завтра"}{" "}
                   {new Date(lesson.startAt).toLocaleTimeString("ru-RU", {
@@ -204,29 +204,29 @@ export default function StudentDashboardPage() {
           </ul>
         </Sheet>
 
-        <Sheet accent={pending?.length ? "var(--marker-coral)" : undefined}>
-          <SheetTitle>Нужно сдать</SheetTitle>
+        <Sheet accent={todo?.length ? "var(--marker-coral)" : undefined}>
+          <SheetTitle>
+            <span id="todo">Нужно сдать</span>
+          </SheetTitle>
           <ul className="mt-4 space-y-3">
-            {pending?.map((hw) => (
+            {(homeworkFailed || extra.isError || drills.isError) && (
+              <li role="alert">Не удалось загрузить список. Откройте раздел «Задания».</li>
+            )}
+            {todo?.map((hw) => (
               <li
                 key={hw.id}
                 className="text-sm flex justify-between border-b border-border-subtle pb-2 last:border-0"
               >
-                <span>{hw.title}</span>
+                <Link href={hw.href} className="text-primary font-semibold hover:underline mr-2">
+                  {hw.title} ↗
+                </Link>
                 <span className="text-text-muted">
-                  {hw.dueAt
-                    ? new Date(hw.dueAt).toLocaleDateString("ru-RU")
-                    : "без срока"}
+                  {hw.dueAt ? new Date(hw.dueAt).toLocaleDateString("ru-RU") : "без срока"}
                 </span>
               </li>
             ))}
-            {pending?.length === 0 && (
-              <TurtleEmpty
-                pose="love"
-                title="Всё сдано"
-                hint="Ни одного долга — красота."
-                size={100}
-              />
+            {todo?.length === 0 && (
+              <TurtleEmpty pose="love" title="Всё сдано" hint="Ни одного долга — красота." size={100} />
             )}
           </ul>
         </Sheet>
@@ -261,8 +261,7 @@ function RedeemInviteCard() {
       queryClient.invalidateQueries();
     },
     onError: (err: unknown) => {
-      const message = (err as { response?: { data?: { message?: string } } })
-        ?.response?.data?.message;
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(
         Array.isArray(message)
           ? message.join(", ")
@@ -276,12 +275,10 @@ function RedeemInviteCard() {
       <div className="flex items-start gap-4">
         <Turtle pose="sign" size={84} className="hidden shrink-0 sm:block" />
         <div>
-          <h3 className="font-display font-semibold">
-            У вас пока нет преподавателя
-          </h3>
+          <h3 className="font-display font-semibold">У вас пока нет преподавателя</h3>
           <p className="mt-1 text-sm text-text-muted">
-            Введите код приглашения, который дал преподаватель, — и расписание с
-            домашними заданиями появится здесь.
+            Введите код приглашения, который дал преподаватель, — и расписание с домашними заданиями появится
+            здесь.
           </p>
         </div>
       </div>
@@ -331,9 +328,7 @@ function TeacherBioCard({ teacherId, linkId }: { teacherId: string; linkId: stri
 
   return (
     <div className="sheet lift p-5">
-      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-        Ваш преподаватель
-      </p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">Ваш преподаватель</p>
       <div className="mt-3 flex items-start gap-4">
         <Avatar url={teacher.avatarUrl} seed={teacher.id} size={56} />
         <div>
@@ -353,9 +348,7 @@ function TeacherBioCard({ teacherId, linkId }: { teacherId: string; linkId: stri
           {teacher.bio ? (
             <p className="mt-2 text-sm text-foreground/80">{teacher.bio}</p>
           ) : (
-            <p className="mt-2 text-sm text-text-muted">
-              Преподаватель пока не заполнил «о себе».
-            </p>
+            <p className="mt-2 text-sm text-text-muted">Преподаватель пока не заполнил «о себе».</p>
           )}
         </div>
       </div>
@@ -379,10 +372,7 @@ function TeacherBioCard({ teacherId, linkId }: { teacherId: string; linkId: stri
             </button>
           </div>
         ) : (
-          <button
-            onClick={() => setConfirmLeave(true)}
-            className="text-text-muted hover:text-danger"
-          >
+          <button onClick={() => setConfirmLeave(true)} className="text-text-muted hover:text-danger">
             Перестать заниматься с этим преподавателем
           </button>
         )}

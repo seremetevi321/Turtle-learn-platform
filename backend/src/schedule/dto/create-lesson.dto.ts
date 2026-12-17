@@ -15,6 +15,15 @@ import {
   UPLOAD_PATH_MESSAGE,
 } from '../../common/validation';
 
+export class MoveLessonDto {
+  @IsDateString({ strict: true })
+  @Matches(/T.*(Z|[+-]\d\d:\d\d)$/)
+  startAt: string;
+
+  @IsDateString({ strict: true })
+  previousStart: string;
+}
+
 export class CreateLessonDto {
   @IsString()
   linkId: string;

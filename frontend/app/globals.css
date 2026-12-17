@@ -336,3 +336,75 @@ textarea::placeholder {
 .dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   filter: invert(1) opacity(0.65);
 }
+
+/* Навигация в кабинетах */
+.tool-button,.quick-action,.tab-link {
+  display:inline-flex; align-items:center; justify-content:center;
+  gap:.45rem; min-height:42px; border-radius:12px; padding:.45rem .8rem;
+  font-size:.875rem; font-weight:600; transition:background-color .15s;
+}
+.tool-button:hover,.tab-link:hover {background-color:var(--surface-muted)}
+.quick-action {background:var(--pen-blue);color:white}
+.quick-action:hover {background:var(--pen-blue-deep)}
+.quick-action:disabled,.tool-button:disabled {opacity:.55}
+.tab-link {position:relative; color:var(--text-muted)}
+.tab-link[aria-pressed=true],.tab-link[aria-current=page]{color:var(--foreground);background:var(--surface-muted)}
+.tab-link[aria-pressed=true]::after,.tab-link[aria-current=page]::after {
+  content:""; position:absolute; bottom:2px; left:12px; right:12px;
+  height:4px; background:var(--marker-yellow); border-radius:4px; transform:rotate(-1deg)
+}
+[data-located],#boards {scroll-margin-top:1rem}
+[data-located] {border-radius:20px;outline:3px solid var(--marker-yellow);outline-offset:3px}
+.paper-grid :is(button,a,summary):focus-visible {outline:3px solid var(--pen-blue);outline-offset:2px}
+.paper-grid :is(.sheet,.tile,fieldset,select){min-width:0;overflow-wrap:anywhere}
+.paper-grid select {max-width:100%}
+.dark .quick-action {color:var(--ink-900)}
+body:has(dialog[open]) {overflow:hidden}
+@media (prefers-reduced-motion:no-preference) {
+  dialog.sheet[open] {animation:open-sheet .17s ease-out}
+  @keyframes open-sheet {from{opacity:0;transform:translateY(.5rem)}}
+}
+@media(max-width:767px){
+ .paper-grid header .tool-button {min-width:40px;padding-inline:.5rem}
+ .paper-grid :is(input:not([type=checkbox],[type=radio]),select,textarea) {font-size:16px; max-width:100%;min-width:0}
+ .tab-link {font-size:.8rem; padding:.45rem .6rem}
+ .paper-grid :is(input[type=date],input[type=datetime-local]){appearance:none;min-height:44px}
+}
+@media(max-width:1023px){
+ .paper-grid table.finance-table,.finance-table :is(tbody,tr,td) {display:block;min-width:0;width:100%}
+ .finance-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .finance-table tr {padding:.6rem 0}
+ .finance-table td:not([colspan]) {display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.32rem 0}
+ .finance-table td::before {color:var(--text-muted);font-weight:400}
+ .finance-table td:nth-child(2)::before {content:"Занятий"}
+ .staff td:nth-child(3)::before {content:"Начислено"}
+ .staff td:nth-child(4)::before {content:"Выплачено"}
+ .staff td:nth-child(5)::before {content:"К выплате"}
+ .pupils td:nth-child(3)::before {content:"Стоимость"}
+ .pupils td:nth-child(4)::before {content:"Оплачено"}
+ .pupils td:nth-child(5)::before {content:"Баланс"}
+ .finance-table td button {min-height:42px}
+}
+@media(max-width:639px){
+ .dashboard-totals .tile {height:100%;padding:12px 8px}
+ .dashboard-totals .tile p:first-child {font-size:1.55rem}
+ .dashboard-totals .tile p:nth-child(2) {font-size:.77rem}
+}
+.paper-print {display:none}
+@media print {
+ html:has(.paper-print),body:has(.paper-print) {display:block!important;overflow:visible!important;height:auto!important;background:white}
+ body:has(.paper-print)>:not(.paper-print),.paper-export[open] {display:none!important}
+ .paper-print {display:block!important;color:#151629;--foreground:#151629;--surface:white;--text-muted:#333}
+ .paper-print article {break-inside:avoid}
+ .paper-print img,.paper-print svg {max-height:70mm}
+ .paper-print>div {padding:0}
+}
+@media(max-width:1150px){
+  .paper-grid table.roster-table,.roster-table :is(tbody,tr,td) {display:block;min-width:0;width:100%}
+  .roster-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .roster-table tr {padding:1rem}
+  .roster-table td[data-label] {padding:.32rem 0;text-align:left;overflow-wrap:anywhere}
+  .roster-table td[data-label]:first-child {font-size:1rem;font-weight:600}
+  .roster-table td[data-label]:not(:first-child)::before {content:attr(data-label);display:inline-block;color:var(--text-muted);font-size:.8rem;margin-right:.65rem}
+  .roster-table button {min-height:44px}
+}

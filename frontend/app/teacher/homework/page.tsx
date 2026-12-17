@@ -1,4 +1,6 @@
 "use client";
+import { Retry, Failure } from "@/components/feedback";
+import { useSearchParams } from "next/navigation";
 
 import { TrainingBuilder } from "@/components/training-builder";
 import { apiError, trainingsApi } from "@/lib/bank";
@@ -16,13 +18,19 @@ import type { Homework } from "@/lib/types";
 export default function TeacherHomeworkPage() {
   const queryClient = useQueryClient();
   const { data: students } = useQuery({ queryKey: ["teacher-students"], queryFn: linksApi.myStudents });
-  const { data: homework, isLoading } = useQuery({
+  const {
+    data: homework,
+    isLoading,
+    isError: failed,
+    refetch,
+  } = useQuery({
     queryKey: ["teacher-homework"],
     queryFn: homeworkApi.teacherList,
   });
 
-  const [bank, setBank] = useState(false);
-  const [linkId, setLinkId] = useState("");
+  const [bank, setBank] = useState(useSearchParams().get("bank") === "1");
+  const params = useSearchParams();
+  const [linkId, setLinkId] = useState(params.get("link") ?? "");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [dueAt, setDueAt] = useState("");
@@ -156,6 +164,7 @@ export default function TeacherHomeworkPage() {
               >
                 Задать
               </button>
+              {createHomework.isSuccess && <p role="status">Задание выдано</p>}
               {createHomework.isError && (
                 <p role="alert" className="text-sm text-danger">
                   {apiError(createHomework.error, "Не удалось выдать задание")}
@@ -166,11 +175,16 @@ export default function TeacherHomeworkPage() {
         )}
         <h2 className="mt-7 font-display text-lg font-bold">Выданные работы</h2>
         <div className="mt-3 space-y-3">
+          {failed && <Retry retry={refetch} />}
           {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
           {sorted.map((hw) => (
-            <HomeworkRow key={hw.id} homework={hw} />
+            <div key={hw.id} id={"work-" + hw.id}>
+              <HomeworkRow homework={hw} />
+            </div>
           ))}
-          {sorted.length === 0 && !isLoading && <p className="text-sm text-text-muted">Пока нет заданий.</p>}
+          {sorted.length === 0 && !failed && !isLoading && (
+            <p className="text-sm text-text-muted">Пока нет заданий.</p>
+          )}
         </div>
       </div>
     </div>
@@ -181,7 +195,7 @@ function HomeworkRow({ homework }: { homework: Homework }) {
   const queryClient = useQueryClient();
   const [grade, setGrade] = useState(homework.grade ?? "");
   const [feedback, setFeedback] = useState(homework.feedback ?? "");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useSearchParams().get("focus") === homework.id);
 
   const trainingId = homework.training?.id;
   const { data: detail, isError } = useQuery({
@@ -336,6 +350,7 @@ function HomeworkRow({ homework }: { homework: Homework }) {
               >
                 Сохранить
               </button>
+              <Failure error={gradeMutation.error} />
             </form>
           )}
         </div>

@@ -1,7 +1,7 @@
 import { AnswerType } from '@prisma/client';
 import { checkAnswer } from '../answer-check';
 import { findExam } from '../exams';
-import { blocks, mathBank } from './catalog';
+import { blocks, mathBank, prototypesForLevel } from './catalog';
 import { matching } from './factory';
 
 describe('Математика, 2027', () => {
@@ -30,6 +30,20 @@ describe('Математика, 2027', () => {
   ] as const)('%s по всем номерам', (code, count) => {
     const numbers = findExam(code)!.numbers;
     expect(numbers).toHaveLength(count);
+    for (const level of ['basic', 'advanced'] as const) {
+      const ids = prototypesForLevel(code, level);
+      const subset = bank.filter((t) => ids.includes(t.prototype!));
+      for (const n of numbers)
+        expect(
+          subset.filter((t) => t.number === n.number).length,
+        ).toBeGreaterThanOrEqual(3);
+      if (code === 'OGE_MATH')
+        expect(
+          blocks.filter((group) =>
+            group.every((id) => subset.some((t) => t.id === id)),
+          ).length,
+        ).toBeGreaterThanOrEqual(3);
+    }
     for (const n of numbers) {
       const tasks = bank.filter(
         (t) => t.examCode === code && t.number === n.number,

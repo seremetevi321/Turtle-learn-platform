@@ -1,4 +1,5 @@
 "use client";
+import { Retry } from "@/components/feedback";
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -12,7 +13,12 @@ import { resolveFileUrl } from "@/lib/uploads";
 import type { Lesson } from "@/lib/types";
 
 export default function StudentSchedulePage() {
-  const { data: lessons, isLoading } = useQuery({
+  const {
+    data: lessons,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["student-lessons"],
     queryFn: scheduleApi.studentLessons,
   });
@@ -22,16 +28,18 @@ export default function StudentSchedulePage() {
       <PageHeader title="Расписание" subtitle="Занятия, назначенные вашими преподавателями." />
 
       <div className="px-6 md:px-10 pb-10 grid lg:grid-cols-[360px_1fr] gap-6 items-start [&>*]:min-w-0">
-        <LessonCalendar
-          lessons={lessons ?? []}
-          renderLessonLabel={(l) => `${l.subject ?? "Занятие"} — ${l.teacher?.fullName ?? ""}`}
-        />
+        {isError ? (
+          <Retry retry={refetch} />
+        ) : (
+          <LessonCalendar
+            lessons={lessons ?? []}
+            renderLessonLabel={(l) => `${l.subject ?? "Занятие"} — ${l.teacher?.fullName ?? ""}`}
+          />
+        )}
 
         <div>
           <h3 className="font-display font-semibold">Ближайшая неделя</h3>
-          <p className="mt-0.5 mb-3 text-xs text-text-muted">
-            Занятия дальше недели — в календаре слева.
-          </p>
+          <p className="mt-0.5 mb-3 text-xs text-text-muted">Занятия дальше недели — в календаре.</p>
           {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
           <GroupedLessons lessons={lessons ?? []} />
         </div>
@@ -73,7 +81,7 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
       <TurtleEmpty
         pose="sleep"
         title="На неделю вперёд пусто"
-        hint="Занятия подальше смотрите в календаре слева."
+        hint="Занятия подальше смотрите в календаре."
       />
     );
   }
@@ -95,9 +103,7 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
 
         return (
           <div key={key}>
-            <h4
-              className={`text-sm font-semibold ${key === today ? "text-primary" : "text-text-muted"}`}
-            >
+            <h4 className={`text-sm font-semibold ${key === today ? "text-primary" : "text-text-muted"}`}>
               {label}
             </h4>
             <div className="mt-2 space-y-2">
@@ -106,6 +112,7 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
                    в расписании ищут именно его, а не иконку календаря */
                 <div
                   key={lesson.id}
+                  id={"work-" + lesson.id}
                   className={`flex items-start gap-4 sheet lift p-4 ${key === today ? "marked" : ""}`}
                   style={
                     key === today

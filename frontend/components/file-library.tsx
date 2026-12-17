@@ -1,4 +1,5 @@
 "use client";
+import { Failure, Retry } from "@/components/feedback";
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,7 +27,12 @@ export function FileLibrary({
   viewerRole: "TEACHER" | "STUDENT";
 }) {
   const queryClient = useQueryClient();
-  const { data: files, isLoading } = useQuery({
+  const {
+    data: files,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["files", linkId],
     queryFn: () => filesApi.listForLink(linkId),
     enabled: !!linkId,
@@ -48,6 +54,8 @@ export function FileLibrary({
     onSuccess: () => {
       setTitle("");
       setAttachment(null);
+      setOpenFolder(folder.trim() || null);
+      void queryClient.invalidateQueries({ queryKey: ["search-files"] });
       queryClient.invalidateQueries({ queryKey: ["files", linkId] });
     },
   });
@@ -105,7 +113,9 @@ export function FileLibrary({
           <Plus size={15} />
           Добавить
         </button>
+        <Failure error={addFile.error} />
       </form>
+      {isError && <Retry retry={refetch} />}
 
       {existingFolders.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
@@ -157,6 +167,7 @@ export function FileLibrary({
               {items.map((f) => (
                 <a
                   key={f.id}
+                  id={"work-" + f.id}
                   href={resolveFileUrl(f.fileUrl)}
                   target="_blank"
                   rel="noreferrer"
@@ -169,11 +180,7 @@ export function FileLibrary({
                     <p className="truncate font-medium">{f.title}</p>
                     <p className="mt-0.5 text-xs text-text-muted">
                       Добавил:{" "}
-                      {f.uploadedBy === viewerRole
-                        ? "вы"
-                        : f.uploadedBy === "TEACHER"
-                          ? "учитель"
-                          : "ученик"}{" "}
+                      {f.uploadedBy === viewerRole ? "вы" : f.uploadedBy === "TEACHER" ? "учитель" : "ученик"}{" "}
                       · {new Date(f.createdAt).toLocaleDateString("ru-RU")}
                     </p>
                   </div>

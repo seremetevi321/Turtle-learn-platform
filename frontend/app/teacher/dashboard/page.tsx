@@ -5,13 +5,16 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Video } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Sheet, SheetTitle, StatTile, Empty } from "@/components/surfaces";
-import { homeworkApi, linksApi, profileApi, scheduleApi } from "@/lib/endpoints";
+import { specialWorkApi, homeworkApi, linksApi, profileApi, scheduleApi } from "@/lib/endpoints";
 
 export default function TeacherDashboardPage() {
   const { data: profile } = useQuery({ queryKey: ["teacher-profile"], queryFn: profileApi.getTeacher });
   const { data: students } = useQuery({ queryKey: ["teacher-students"], queryFn: linksApi.myStudents });
   const { data: lessons } = useQuery({ queryKey: ["teacher-lessons"], queryFn: scheduleApi.teacherLessons });
-  const { data: homework } = useQuery({ queryKey: ["teacher-homework"], queryFn: homeworkApi.teacherList });
+  const { data: homework, isError: homeworkFailed } = useQuery({
+    queryKey: ["teacher-homework"],
+    queryFn: homeworkApi.teacherList,
+  });
 
   // На дашборде — только сегодня и завтра. Постоянное расписание раскладывает
   // занятия на недели вперёд, и без этого окна список превращался в кашу.
@@ -27,10 +30,14 @@ export default function TeacherDashboardPage() {
     })
     .sort((a, b) => +new Date(a.startAt) - +new Date(b.startAt));
 
-  const scheduledAhead = lessons?.filter(
-    (l) => l.status === "SCHEDULED" && new Date(l.startAt) > now,
-  );
-  const toCheck = homework?.filter((h) => h.status === "SUBMITTED");
+  const scheduledAhead = lessons?.filter((l) => l.status === "SCHEDULED" && new Date(l.startAt) > now);
+  const extra = useQuery({ queryKey: ["teacher-special-work"], queryFn: specialWorkApi.teacherList });
+  const toCheck =
+    homework && extra.data
+      ? [...homework, ...extra.data]
+          .filter((h) => h.status === "SUBMITTED")
+          .sort((x, y) => x.createdAt.localeCompare(y.createdAt))
+      : undefined;
   const next = soon?.[0];
 
   const firstName = profile?.fullName?.split(" ")[0];
@@ -86,14 +93,31 @@ export default function TeacherDashboardPage() {
           </div>
         )}
 
-        <div className={`grid gap-4 sm:grid-cols-3 ${next ? "mt-4" : ""}`}>
-          <StatTile value={students?.length ?? 0} label="Учеников занимается" tone="blue" />
-          <StatTile value={scheduledAhead?.length ?? 0} label="Занятий впереди" tone="green" />
-          <StatTile
-            value={toCheck?.length ?? 0}
-            label="Работ ждут проверки"
-            tone={toCheck?.length ? "coral" : "ink"}
-          />
+        <div className={`dashboard-totals grid grid-cols-3 gap-2 sm:gap-4 ${next ? "mt-4" : ""}`}>
+          <Link href="/teacher/students">
+            <StatTile value={students?.length ?? 0} label="Учеников занимается" tone="blue" />
+          </Link>
+          <Link href="/teacher/schedule">
+            <StatTile value={scheduledAhead?.length ?? 0} label="Занятий впереди" tone="green" />
+          </Link>
+          <a href="#review">
+            <StatTile
+              value={toCheck?.length ?? 0}
+              label="Работ ждут проверки"
+              tone={toCheck?.length ? "coral" : "ink"}
+            />
+          </a>
+        </div>
+        <div className="flex flex-wrap mt-4 gap-2">
+          <Link className="quick-action" href="/teacher/homework?bank=1">
+            + Задание
+          </Link>
+          <Link className="tool-button bg-surface" href="/teacher/schedule">
+            + Урок
+          </Link>
+          <Link className="tool-button bg-surface" href="/teacher/special-work?bank=1">
+            + Пробник
+          </Link>
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -107,7 +131,10 @@ export default function TeacherDashboardPage() {
                 >
                   <span className="min-w-0">
                     <span className="font-medium">{lesson.subject ?? "Занятие"}</span>
-                    <span className="text-text-muted"> · {lesson.link?.student?.fullName}</span>
+                    <Link className="text-primary" href={`/teacher/students/${lesson.linkId}`}>
+                      {" "}
+                      · {lesson.link?.student?.fullName}
+                    </Link>
                   </span>
                   <span className="shrink-0 font-display font-bold tabular-nums">
                     {new Date(lesson.startAt).toLocaleTimeString("ru-RU", {
@@ -122,15 +149,27 @@ export default function TeacherDashboardPage() {
           </Sheet>
 
           <Sheet accent={toCheck?.length ? "var(--marker-coral)" : undefined}>
-            <SheetTitle>Ждут проверки</SheetTitle>
+            <SheetTitle>
+              <span id="review">Ждут проверки</span>
+            </SheetTitle>
+            {(homeworkFailed || extra.isError) && <p role="alert">Не удалось загрузить список работ</p>}
             <ul className="mt-4 space-y-0">
               {toCheck?.map((hw) => (
                 <li
                   key={hw.id}
                   className="flex items-baseline justify-between gap-4 border-b border-border-subtle py-2.5 text-sm last:border-0"
                 >
-                  <span className="min-w-0 truncate font-medium">{hw.title}</span>
-                  <span className="shrink-0 text-text-muted">{hw.student?.fullName}</span>
+                  <Link
+                    className="min-w-0 font-semibold text-primary hover:underline"
+                    href={
+                      "type" in hw
+                        ? `/teacher/special-work?focus=${hw.id}`
+                        : `/teacher/homework?focus=${hw.id}`
+                    }
+                  >
+                    {hw.title} ↗
+                  </Link>
+                  <span className="max-w-[45%] text-text-muted">{hw.student?.fullName}</span>
                 </li>
               ))}
               {toCheck?.length === 0 && <Empty>Все работы проверены.</Empty>}

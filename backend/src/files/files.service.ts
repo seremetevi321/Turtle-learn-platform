@@ -34,6 +34,28 @@ export class FilesService {
     });
   }
 
+  async search(userId: string, role: Role, q: string) {
+    if (typeof q !== 'string' || q.trim().length < 2 || q.length > 100)
+      return [];
+    const id = await this.profiles.getParticipantProfileId({
+      sub: userId,
+      role,
+    });
+    const owner = role === Role.TEACHER ? { teacherId: id } : { studentId: id };
+    const term = {
+      contains: q.trim().replace(/[\\_%]/g, '\\$&'),
+      mode: 'insensitive' as const,
+    };
+    return this.prisma.fileLibraryItem.findMany({
+      where: {
+        link: { ...owner, status: 'ACTIVE' },
+        OR: [{ title: term }, { folder: term }],
+      },
+      select: { id: true, title: true, linkId: true, folder: true },
+      take: 10,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
   async listForLink(userId: string, role: Role, linkId: string) {
     const participantId = await this.profiles.getParticipantProfileId({
       sub: userId,

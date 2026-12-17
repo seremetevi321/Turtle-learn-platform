@@ -1,4 +1,6 @@
 "use client";
+import { Retry, Failure } from "@/components/feedback";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,12 +23,18 @@ export default function TeacherSchedulePage() {
     queryKey: ["teacher-students"],
     queryFn: linksApi.myStudents,
   });
-  const { data: lessons, isLoading } = useQuery({
+  const {
+    data: lessons,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["teacher-lessons"],
     queryFn: scheduleApi.teacherLessons,
   });
 
-  const [linkId, setLinkId] = useState("");
+  const params = useSearchParams();
+  const [linkId, setLinkId] = useState(params.get("link") ?? "");
   const [subject, setSubject] = useState("");
   // Поле сразу заполнено ближайшим занятием — год и дату вводить не нужно
   const [startAt, setStartAt] = useState(() => toDateTimeInput(defaultLessonStart()));
@@ -35,9 +43,7 @@ export default function TeacherSchedulePage() {
   const [attachment, setAttachment] = useState<{ url: string; name: string } | null>(null);
 
   // Конец занятия больше не вводят руками — считаем от начала и длительности
-  const endPreview = startAt
-    ? new Date(new Date(startAt).getTime() + duration * 60_000)
-    : null;
+  const endPreview = startAt ? new Date(new Date(startAt).getTime() + duration * 60_000) : null;
 
   const createLesson = useMutation({
     mutationFn: () => {
@@ -62,12 +68,18 @@ export default function TeacherSchedulePage() {
 
   const completeLesson = useMutation({
     mutationFn: (id: string) => scheduleApi.completeLesson(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["teacher-lessons"] }),
+    onSuccess: () => {
+      for (const key of ["teacher-lessons", "notifications", "finance", "admin-ledger", "admin-overview"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
+    },
   });
 
   const cancelLesson = useMutation({
     mutationFn: (id: string) => scheduleApi.cancelLesson(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["teacher-lessons"] }),
+    onSuccess: () => {
+      for (const key of ["teacher-lessons", "notifications", "finance", "admin-ledger", "admin-overview"])
+        void queryClient.invalidateQueries({ queryKey: [key] });
+    },
   });
 
   return (
@@ -90,11 +102,13 @@ export default function TeacherSchedulePage() {
               className="mt-1 w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40"
             >
               <option value="">Выберите…</option>
-              {students?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.student?.fullName}
-                </option>
-              ))}
+              {students
+                ?.filter((s) => s.status === "ACTIVE")
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.student?.fullName}
+                  </option>
+                ))}
             </select>
           </label>
 
@@ -146,11 +160,7 @@ export default function TeacherSchedulePage() {
           </label>
 
           <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3">
-            <FileAttachField
-              attachment={attachment}
-              onChange={setAttachment}
-              label="Материал к уроку"
-            />
+            <FileAttachField attachment={attachment} onChange={setAttachment} label="Материал к уроку" />
             {endPreview && (
               <span className="text-sm text-text-muted">
                 Закончится в{" "}
@@ -174,6 +184,7 @@ export default function TeacherSchedulePage() {
               const d = new Date();
               d.setDate(d.getDate() + offset);
               d.setHours(17, 0, 0, 0);
+              if (d <= new Date()) return null;
               const label =
                 offset === 0 ? "Сегодня 17:00" : offset === 1 ? "Завтра 17:00" : "Послезавтра 17:00";
               return (
@@ -188,21 +199,25 @@ export default function TeacherSchedulePage() {
               );
             })}
           </div>
+          <Failure error={createLesson.error} />
+          {createLesson.isSuccess && <p role="status">Урок добавлен в расписание</p>}
         </form>
+        <Failure error={cancelLesson.error ?? completeLesson.error} />
 
         <div className="mt-6 grid lg:grid-cols-[360px_1fr] gap-6 items-start [&>*]:min-w-0">
-          <LessonCalendar
-            lessons={lessons ?? []}
-            renderLessonLabel={(l) =>
-              `${l.subject ?? "Занятие"} — ${l.link?.student?.fullName ?? ""}`
-            }
-          />
+          {isError ? (
+            <Retry retry={refetch} />
+          ) : (
+            <LessonCalendar
+              canMove
+              lessons={lessons ?? []}
+              renderLessonLabel={(l) => `${l.subject ?? "Занятие"} — ${l.link?.student?.fullName ?? ""}`}
+            />
+          )}
 
           <div>
             <h3 className="font-display font-semibold">Ближайшая неделя</h3>
-            <p className="mt-0.5 mb-3 text-xs text-text-muted">
-              Занятия дальше недели — в календаре слева.
-            </p>
+            <p className="mt-0.5 mb-3 text-xs text-text-muted">Занятия дальше недели — в календаре.</p>
             {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
             <GroupedLessons
               lessons={lessons ?? []}
@@ -257,7 +272,7 @@ function GroupedLessons({
   if (sorted.length === 0) {
     return (
       <p className="text-sm text-text-muted">
-        На ближайшую неделю занятий нет — более дальние смотрите в календаре слева.
+        На ближайшую неделю занятий нет — более дальние смотрите в календаре.
       </p>
     );
   }
@@ -279,15 +294,14 @@ function GroupedLessons({
 
         return (
           <div key={key}>
-            <h4
-              className={`text-sm font-semibold ${key === today ? "text-primary" : "text-text-muted"}`}
-            >
+            <h4 className={`text-sm font-semibold ${key === today ? "text-primary" : "text-text-muted"}`}>
               {label}
             </h4>
             <div className="mt-2 space-y-2">
               {items.map((lesson) => (
                 <div
                   key={lesson.id}
+                  id={"work-" + lesson.id}
                   className={`flex flex-wrap items-center gap-3 sheet p-4 ${key === today ? "marked" : ""}`}
                   style={
                     key === today

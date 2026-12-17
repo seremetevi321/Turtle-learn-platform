@@ -183,7 +183,13 @@ export class SlotsService {
       select: { startAt: true, endAt: true },
     });
 
+    const exceptions = await tx.lesson.findMany({
+      where: { teacherId, slotId: slot.id, slotOccurrence: { in: starts } },
+      select: { slotOccurrence: true },
+    });
+    const moved = new Set(exceptions.map((l) => l.slotOccurrence.getTime()));
     const fresh = starts.filter((startAt) => {
+      if (moved.has(startAt.getTime())) return false;
       const endAt = startAt.getTime() + durationMs;
       return !existing.some(
         (l) =>

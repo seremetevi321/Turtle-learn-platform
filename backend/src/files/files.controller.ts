@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Query,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -17,6 +25,12 @@ export class FilesController {
   @Roles(Role.TEACHER, Role.STUDENT)
   add(@CurrentUser() user: JwtPayload, @Body() dto: CreateFileItemDto) {
     return this.filesService.addFile(user.sub, user.role, dto);
+  }
+
+  @Get('search')
+  @Roles(Role.TEACHER, Role.STUDENT)
+  search(@CurrentUser() user: JwtPayload, @Query('q') q: string) {
+    return this.filesService.search(user.sub, user.role, q);
   }
 
   @Get('link/:linkId')

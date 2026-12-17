@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -11,16 +12,14 @@ export default function StudentLibraryPage() {
     queryKey: ["student-teachers"],
     queryFn: linksApi.myTeachers,
   });
-  const [linkId, setLinkId] = useState<string>("");
+  const params = useSearchParams();
+  const [linkId, setLinkId] = useState(params.get("link") ?? "");
 
   const activeLinkId = linkId || teachers?.[0]?.id || "";
 
   return (
     <div>
-      <PageHeader
-        title="Материалы"
-        subtitle="Всё, что вы и преподаватель сохраняете по ходу занятий."
-      />
+      <PageHeader title="Материалы" subtitle="Всё, что вы и преподаватель сохраняете по ходу занятий." />
 
       <div className="px-6 pb-10 md:px-10">
         {teachers && teachers.length > 1 && (
@@ -43,9 +42,7 @@ export default function StudentLibraryPage() {
           </p>
         )}
 
-        {activeLinkId && (
-          <FileLibrary key={activeLinkId} linkId={activeLinkId} viewerRole="STUDENT" />
-        )}
+        {activeLinkId && <FileLibrary key={activeLinkId} linkId={activeLinkId} viewerRole="STUDENT" />}
       </div>
     </div>
   );

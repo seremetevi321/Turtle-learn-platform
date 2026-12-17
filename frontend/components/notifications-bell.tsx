@@ -106,8 +106,15 @@ export function NotificationsBell() {
     function onPointerDown(event: MouseEvent) {
       if (!wrapperRef.current?.contains(event.target as Node)) setOpen(false);
     }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("keydown", escape);
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", escape);
+    };
   }, [open]);
 
   const list = items ?? [];
@@ -118,15 +125,13 @@ export function NotificationsBell() {
   }
 
   return (
-    <div ref={wrapperRef} className="relative">
+    <div ref={wrapperRef} className="sm:relative">
       <button
         onClick={() => {
           setOpen((v) => !v);
           if (!open) markAllSeen();
         }}
-        aria-label={
-          unseen.length ? `Уведомления, новых: ${unseen.length}` : "Уведомления"
-        }
+        aria-label={unseen.length ? `Уведомления, новых: ${unseen.length}` : "Уведомления"}
         aria-expanded={open}
         className="relative grid h-10 w-10 place-items-center rounded-xl transition-colors hover:bg-surface-muted"
       >
@@ -139,7 +144,7 @@ export function NotificationsBell() {
       </button>
 
       {open && (
-        <div className="sheet absolute right-0 top-12 z-20 max-h-[70vh] w-[min(360px,calc(100vw-2rem))] overflow-y-auto p-2">
+        <div className="sheet absolute right-3 top-14 sm:right-0 sm:top-12 z-20 max-h-[70vh] w-[min(360px,calc(100vw-2rem))] overflow-y-auto p-2">
           <p className="px-3 py-2 font-display text-[1.05rem] font-bold">Уведомления</p>
 
           {list.length === 0 && (
@@ -166,13 +171,9 @@ export function NotificationsBell() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">{item.title}</span>
                       {item.body && (
-                        <span className="block truncate text-xs text-text-muted">
-                          {item.body}
-                        </span>
+                        <span className="block truncate text-xs text-text-muted">{item.body}</span>
                       )}
-                      <span className="mt-0.5 block text-xs text-text-muted">
-                        {relative(item.at)}
-                      </span>
+                      <span className="mt-0.5 block text-xs text-text-muted">{relative(item.at)}</span>
                     </span>
                   </Link>
                 </li>

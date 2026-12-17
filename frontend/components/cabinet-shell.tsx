@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { StudentTraining } from "@/lib/bank";
-import { useEffect, useRef, useState } from "react";
+import { Tools, RouteContent } from "./cabinet-tools";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, Menu, Moon, Sun, X, type LucideIcon } from "lucide-react";
@@ -69,6 +70,31 @@ export function CabinetShell({
           .filter((item) => pathname === item.href || pathname.startsWith(`${item.href}/`))
           .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
+  const root = "/" + navItems[0].href.split("/")[1];
+  const switcher = navItems.find((i) => !i.href.startsWith(root));
+  const sections = [
+    { label: "Задания", pages: ["homework", "trainings", "special-work", "bank"] },
+    { label: "Библиотека", pages: ["library", "videos", "boards"] },
+    { label: "Прогресс", pages: ["goals", "achievements"] },
+  ].map((section) => ({
+    ...section,
+    tabs: section.pages.flatMap((p) => navItems.filter((i) => i.href === root + "/" + p)),
+  }));
+  const current = sections.find((g) => g.tabs.some((i) => i.href === activeHref));
+  const selected = current?.tabs[0]?.href ?? activeHref;
+  const primary = navItems
+    .filter((i) => i !== switcher && !sections.some((g) => g.tabs.slice(1).includes(i)))
+    .map((i) => {
+      const group = sections.find((g) => g.tabs[0] === i);
+      return group ? { ...i, label: group.label, short: group.label } : i;
+    });
+  const mobile =
+    root === "/admin"
+      ? primary.slice(0, MOBILE_VISIBLE)
+      : ["dashboard", "schedule", "homework", "chats"].flatMap((p) =>
+          primary.filter((i) => i.href === root + "/" + p),
+        );
+  const extras = primary.filter((i) => !mobile.includes(i));
   return (
     <div className="flex-1 flex flex-col md:flex-row">
       {/* Чернильная панель: инструмент визуально отделён от рабочего поля */}
@@ -80,8 +106,8 @@ export function CabinetShell({
         <p className="px-6 pt-5 pb-2 text-xs font-semibold text-white/40">{roleLabel}</p>
 
         <nav className="flex-1 px-3 space-y-0.5">
-          {navItems.map((item) => {
-            const active = item.href === activeHref;
+          {primary.map((item) => {
+            const active = item.href === selected;
             const Icon = item.icon;
             return (
               <Link
@@ -123,10 +149,23 @@ export function CabinetShell({
         )}
       </aside>
 
-      <div className="paper-grid min-w-0 flex-1 flex flex-col pb-16 md:pb-0">
-        <header className="flex items-center gap-3 border-b border-border-subtle bg-surface/80 px-4 py-3 backdrop-blur-sm md:px-8">
-          <Logo height={32} className="md:hidden" />
-          <div className="flex-1" />
+      <div className="paper-grid min-w-0 flex-1 flex flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+        <header className="relative z-10 flex flex-wrap items-center gap-0.5 sm:gap-2 border-b border-border-subtle bg-surface/80 px-2 py-2 backdrop-blur-sm md:px-6">
+          {switcher ? (
+            <Link
+              href={switcher.href}
+              aria-label={switcher.label}
+              title={switcher.label}
+              className="tool-button mr-auto text-primary"
+            >
+              <switcher.icon size={16} />
+              <span className="md:hidden">{root === "/admin" ? "Уроки" : "Школа"}</span>
+              <span className="hidden md:inline">{root === "/admin" ? "Преподаватель" : "Руководитель"}</span>
+            </Link>
+          ) : (
+            <Logo height={28} className="md:hidden mr-auto" />
+          )}
+          <Tools key={pathname} items={navItems} uid={user?.id ?? ""} />
           <NotificationsBell />
           <button
             onClick={toggle}
@@ -138,14 +177,40 @@ export function CabinetShell({
         </header>
         <EmailVerifyBanner me={me} />
 
-        <div className="flex-1">{children}</div>
+        {current && (
+          <nav
+            aria-label={current.label}
+            className="flex flex-wrap gap-1 border-b border-border-subtle bg-surface px-2 py-1 md:px-6"
+          >
+            {current.tabs.map((item) => (
+              <Link
+                className="tab-link"
+                key={item.href}
+                href={item.href}
+                aria-current={activeHref === item.href ? "page" : undefined}
+              >
+                <item.icon size={16} />
+                {item.short ?? item.label}
+              </Link>
+            ))}
+          </nav>
+        )}
+        <Suspense
+          fallback={
+            <p role="status" className="p-6">
+              Загружаем…
+            </p>
+          }
+        >
+          <RouteContent>{children}</RouteContent>
+        </Suspense>
       </div>
 
       {/* Мобильная панель — тоже чернильная, чтобы чувство «инструмента» сохранялось.
           Разделов больше, чем помещается, поэтому остальные — под «Ещё» */}
       <nav className="ink-panel fixed inset-x-0 bottom-0 z-20 flex pb-[env(safe-area-inset-bottom)] md:hidden">
-        {navItems.slice(0, MOBILE_VISIBLE).map((item) => {
-          const active = item.href === activeHref;
+        {mobile.map((item) => {
+          const active = item.href === selected;
           const Icon = item.icon;
           return (
             <Link
@@ -157,7 +222,7 @@ export function CabinetShell({
               }`}
             >
               <Icon size={20} />
-              <span className="max-w-full truncate px-1">{item.short ?? item.label}</span>
+              <span className="max-w-full truncate">{item.short ?? item.label}</span>
             </Link>
           );
         })}
@@ -165,9 +230,7 @@ export function CabinetShell({
           onClick={() => setMoreOpen(true)}
           aria-expanded={moreOpen}
           className={`flex flex-1 flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium ${
-            navItems.slice(MOBILE_VISIBLE).some((i) => i.href === activeHref)
-              ? "text-[var(--marker-yellow)]"
-              : "text-white/55"
+            extras.some((i) => i.href === selected) ? "text-[var(--marker-yellow)]" : "text-white/55"
           }`}
         >
           <Menu size={20} />
@@ -188,7 +251,7 @@ export function CabinetShell({
         />
         <div className="ink-panel absolute inset-x-0 bottom-0 max-h-[92dvh] overflow-y-auto rounded-t-3xl px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4">
           <div className="mb-3 flex items-center justify-between">
-            <p className="text-sm font-semibold text-white">{me?.fullName ?? user?.email}</p>
+            <p className="text-sm min-w-0 truncate font-semibold text-white">{me?.fullName ?? user?.email}</p>
             <button
               onClick={() => setMoreOpen(false)}
               aria-label="Закрыть"
@@ -198,8 +261,8 @@ export function CabinetShell({
             </button>
           </div>
           <div className="grid grid-cols-3 gap-2">
-            {navItems.slice(MOBILE_VISIBLE).map((item) => {
-              const active = item.href === activeHref;
+            {extras.map((item) => {
+              const active = item.href === selected;
               const Icon = item.icon;
               return (
                 <Link

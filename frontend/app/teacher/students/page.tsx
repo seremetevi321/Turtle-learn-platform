@@ -9,6 +9,7 @@ import { linksApi, invitesApi } from "@/lib/endpoints";
 import type { TeacherStudentLink } from "@/lib/types";
 
 export default function TeacherStudentsPage() {
+  const [search, setSearch] = useState("");
   const [selectedLink, setSelectedLink] = useState<TeacherStudentLink | null>(null);
 
   const { data: students, isLoading } = useQuery({
@@ -16,6 +17,9 @@ export default function TeacherStudentsPage() {
     queryFn: linksApi.myStudents,
   });
 
+  const shown = students?.filter((l) =>
+    [l.student?.fullName, l.student?.grade].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+  );
   return (
     <div>
       <PageHeader
@@ -25,16 +29,23 @@ export default function TeacherStudentsPage() {
 
       <div className="px-6 md:px-10 pb-10">
         <InviteCard />
+        <input
+          type="search"
+          className="sheet p-3 mt-5 w-full"
+          aria-label="Поиск по имени или классу"
+          placeholder="Найти ученика по имени или классу"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
 
         <div className="mt-8 grid md:grid-cols-2 gap-6">
           <div className="space-y-3">
             {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
             {students?.length === 0 && (
-              <p className="text-sm text-text-muted">
-                Пока нет учеников — выдайте код приглашения выше.
-              </p>
+              <p className="text-sm text-text-muted">Пока нет учеников — выдайте код приглашения выше.</p>
             )}
-            {students?.map((link) => (
+            {search && shown?.length === 0 && <p role="status">Никого не нашли. Проверьте имя или класс.</p>}
+            {shown?.map((link) => (
               <div
                 key={link.id}
                 className={`sheet p-4 transition-colors ${
@@ -46,8 +57,8 @@ export default function TeacherStudentsPage() {
                     : undefined
                 }
               >
-                <button
-                  onClick={() => setSelectedLink(link)}
+                <Link
+                  href={`/teacher/students/${link.id}`}
                   className="flex w-full items-center gap-3 text-left"
                 >
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-sunken font-display text-sm font-extrabold">
@@ -64,6 +75,17 @@ export default function TeacherStudentsPage() {
                       {link.teacherPayPerLesson ? `, ${link.teacherPayPerLesson} ₽ за занятие` : ""}
                     </span>
                   </span>
+                </Link>
+                <button
+                  className="tool-button text-primary"
+                  onClick={() => {
+                    setSelectedLink(link);
+                    requestAnimationFrame(() =>
+                      document.getElementById("notes")?.scrollIntoView({ block: "nearest" }),
+                    );
+                  }}
+                >
+                  Заметки
                 </button>
                 <Link
                   href={`/teacher/students/${link.id}`}
@@ -76,7 +98,7 @@ export default function TeacherStudentsPage() {
           </div>
 
           {selectedLink && (
-            <div className="space-y-4">
+            <div id="notes" key={selectedLink.id} className="space-y-4">
               <RateCard pay={selectedLink.teacherPayPerLesson} />
               <NotesPanel link={selectedLink} />
             </div>
@@ -116,8 +138,8 @@ function InviteCard() {
     <div className="sheet p-5 max-w-2xl">
       <h3 className="font-display font-semibold">Пригласить ученика</h3>
       <p className="mt-1 text-sm text-text-muted">
-        Выдайте код и продиктуйте его ученику — он введёт код у себя в кабинете, и вы
-        появитесь друг у друга. Код действует 14 дней и срабатывает один раз.
+        Выдайте код и продиктуйте его ученику — он введёт код у себя в кабинете, и вы появитесь друг у друга.
+        Код действует 14 дней и срабатывает один раз.
       </p>
 
       <button
@@ -132,13 +154,8 @@ function InviteCard() {
       {invites && invites.length > 0 && (
         <ul className="mt-4 space-y-2">
           {invites.map((invite) => (
-            <li
-              key={invite.id}
-              className="flex items-center gap-3 rounded-xl bg-surface-muted px-3 py-2.5"
-            >
-              <code className="font-display text-lg font-bold tracking-[0.2em]">
-                {invite.code}
-              </code>
+            <li key={invite.id} className="flex items-center gap-3 rounded-xl bg-surface-muted px-3 py-2.5">
+              <code className="font-display text-lg font-bold tracking-[0.2em]">{invite.code}</code>
               <span className="text-xs text-text-muted">
                 до {new Date(invite.expiresAt).toLocaleDateString("ru-RU")}
               </span>
@@ -234,9 +251,7 @@ function NotesPanel({ link }: { link: TeacherStudentLink }) {
             </p>
           </li>
         ))}
-        {notes?.length === 0 && (
-          <p className="text-sm text-text-muted">Заметок пока нет.</p>
-        )}
+        {notes?.length === 0 && <p className="text-sm text-text-muted">Заметок пока нет.</p>}
       </ul>
     </div>
   );

@@ -13,7 +13,7 @@ import {
   TEACHER_PUBLIC_SELECT,
 } from '../common/profile-resolver.service';
 import { UploadOwnershipService } from '../common/upload-ownership.service';
-import { CreateLessonDto } from './dto/create-lesson.dto';
+import { CreateLessonDto, MoveLessonDto } from './dto/create-lesson.dto';
 
 const MIN_DURATION_MIN = 15;
 const MAX_DURATION_MIN = 300;
@@ -87,6 +87,70 @@ export class ScheduleService {
           meetingUrl: dto.meetingUrl,
         },
       });
+    });
+  }
+
+  async move(userId: string, id: string, dto: MoveLessonDto) {
+    const teacherId = await this.profiles.getTeacherProfileId(userId);
+    const startAt = new Date(dto.startAt);
+    return this.prisma.$transaction(async (tx) => {
+      await lockKey(tx, `slots:${teacherId}`);
+      const lesson = await tx.lesson.findFirst({
+        where: { id, teacherId, link: { status: 'ACTIVE' } },
+        select: {
+          startAt: true,
+          endAt: true,
+          slotId: true,
+          slotOccurrence: true,
+          status: true,
+        },
+      });
+      if (!lesson) throw new NotFoundException('Занятие недоступно');
+      if (
+        lesson.status !== LessonStatus.SCHEDULED ||
+        +lesson.startAt !== Date.parse(dto.previousStart)
+      )
+        throw new ConflictException('Урок изменился. Обновите расписание.');
+      if (
+        +lesson.startAt <= Date.now() ||
+        +startAt <= Date.now() ||
+        startAt > this.window().lte
+      )
+        throw new BadRequestException(
+          'Перенос доступен только для будущих занятий в пределах 400 дней.',
+        );
+      const endAt = new Date(+startAt + (+lesson.endAt - +lesson.startAt));
+      const overlap = await tx.lesson.findFirst({
+        where: {
+          teacherId,
+          id: { not: id },
+          status: { not: LessonStatus.CANCELLED },
+          startAt: { lt: endAt },
+          endAt: { gt: startAt },
+        },
+        select: { id: true },
+      });
+      if (overlap)
+        throw new ConflictException('На это время уже назначено занятие.');
+      const result = await tx.lesson.updateMany({
+        where: {
+          teacherId,
+          id,
+          startAt: lesson.startAt,
+          status: LessonStatus.SCHEDULED,
+          link: { status: 'ACTIVE' },
+        },
+        data: {
+          startAt,
+          endAt,
+          slotOccurrence: lesson.slotId
+            ? (lesson.slotOccurrence ?? lesson.startAt)
+            : null,
+        },
+      });
+      if (!result.count)
+        throw new ConflictException('Урок изменился. Обновите расписание.');
+      return { id, startAt, endAt };
     });
   }
 

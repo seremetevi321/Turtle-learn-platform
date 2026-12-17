@@ -55,10 +55,14 @@ export class PickTasksDto {
   @IsIn(['all', 'base', 'own', 'builtin'])
   scope?: 'all' | 'base' | 'own' | 'builtin';
 
+  @IsOptional()
+  @IsIn(['basic', 'advanced'])
+  level?: 'basic' | 'advanced';
+
   /** Задания, которые уже в подборке — при замене одного их не повторяем */
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(MAX_TRAINING_ITEMS)
+  @ArrayMaxSize(3 * MAX_TRAINING_ITEMS)
   @IsString({ each: true })
   exclude?: string[];
 }

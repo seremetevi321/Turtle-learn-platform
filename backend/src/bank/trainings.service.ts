@@ -12,7 +12,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfileResolverService } from '../common/profile-resolver.service';
-import { blocks } from './math/catalog';
+import { blocks, prototypesForLevel } from './math/catalog';
 import { BankService } from './bank.service';
 import { readSnapshot, snapshotTask, studentSnapshot } from './task-snapshot';
 import { checkAnswer } from './answer-check';
@@ -85,7 +85,12 @@ export class TrainingsService {
     numbers.forEach((n) => this.bank.assertExam(dto.examCode, n));
     const exclude = new Set(dto.exclude ?? []);
 
+    if (dto.level && dto.scope !== 'builtin')
+      throw new BadRequestException('Уровень доступен для встроенных заданий');
     const visible = {
+      ...(dto.level
+        ? { prototype: { in: prototypesForLevel(dto.examCode, dto.level) } }
+        : {}),
       ...this.bank.visibleWhere(teacherId, dto.scope),
       examCode: dto.examCode,
       number: { in: numbers },

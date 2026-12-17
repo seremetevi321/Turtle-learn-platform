@@ -23,14 +23,19 @@ import { useAuthStore } from "@/lib/store";
 import { PendingApproval } from "@/components/pending-approval";
 
 const navItems: NavItem[] = [
-  { href: "/teacher/dashboard", label: "Дашборд", icon: LayoutDashboard },
+  { href: "/teacher/dashboard", label: "Главная", icon: LayoutDashboard },
   { href: "/teacher/students", label: "Ученики", icon: Users },
-  { href: "/teacher/schedule", label: "Расписание", icon: Calendar },
+  { href: "/teacher/schedule", label: "Расписание", short: "Календарь", icon: Calendar },
   { href: "/teacher/homework", label: "Домашние задания", short: "Домашки", icon: BookOpen },
-  { href: "/teacher/special-work", label: "Спецработы", icon: GraduationCap },
+  {
+    href: "/teacher/special-work",
+    label: "Пробники и спецработы",
+    short: "Пробники и работы",
+    icon: GraduationCap,
+  },
   { href: "/teacher/trainings", label: "Тренировки", icon: ListChecks },
   { href: "/teacher/bank", label: "Банк заданий", icon: Library },
-  { href: "/teacher/chats", label: "Чаты", icon: MessageCircle },
+  { href: "/teacher/chats", label: "Сообщения", short: "Чаты", icon: MessageCircle },
   { href: "/teacher/boards", label: "Доски", icon: Presentation },
   { href: "/teacher/library", label: "Материалы", icon: FolderOpen },
   { href: "/teacher/videos", label: "Видео-разборы", icon: Video },

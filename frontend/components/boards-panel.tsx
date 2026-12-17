@@ -1,4 +1,5 @@
 "use client";
+import { Retry } from "@/components/feedback";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -27,7 +28,12 @@ export function BoardsPanel({
   readOnly?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const { data: boards, isLoading } = useQuery({
+  const {
+    data: boards,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: ["boards", linkId],
     queryFn: () => boardsApi.list(linkId),
   });
@@ -43,6 +49,7 @@ export function BoardsPanel({
     },
   });
 
+  if (isError) return <Retry retry={refetch} />;
   const main = boards?.find((b) => b.isMain);
   const others = boards?.filter((b) => !b.isMain) ?? [];
 
@@ -58,7 +65,9 @@ export function BoardsPanel({
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Тетрадь</span>
           <span className="block text-xs text-text-muted">
-            {main ? `общая доска, изменена ${updated(main.updatedAt)}` : "общая доска, откроется с первого раза"}
+            {main
+              ? `общая доска, изменена ${updated(main.updatedAt)}`
+              : "общая доска, откроется с первого раза"}
           </span>
         </span>
       </Link>
@@ -99,7 +108,9 @@ export function BoardsPanel({
             >
               Отмена
             </button>
-            {create.isError && <p className="w-full text-xs text-danger">{apiError(create.error, "Не получилось")}</p>}
+            {create.isError && (
+              <p className="w-full text-xs text-danger">{apiError(create.error, "Не получилось")}</p>
+            )}
           </form>
         ) : (
           <button

@@ -1,4 +1,6 @@
 "use client";
+import { VariantShortage, useVariants, PlanTemplates } from "./variants";
+import { useSearchParams } from "next/navigation";
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -36,14 +38,14 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
   const { data: exams } = useExams();
   const { data: students } = useQuery({ queryKey: ["teacher-students"], queryFn: linksApi.myStudents });
 
-  const [linkId, setLinkId] = useState("");
+  const [linkId, setLinkId] = useState(useSearchParams().get("link") ?? "");
   const [examCode, setExamCode] = useState("EGE_MATH_PROFILE");
   const [plan, setPlan] = useState<Record<number, number>>({});
   const [scope, setScope] = useState<BankScope>("builtin");
   const [title, setTitle] = useState("");
   const [dueAt, setDueAt] = useState("");
-  const [picked, setPicked] = useState<BankTask[] | null>(null);
-  const [shortage, setShortage] = useState<{ number: number; requested: number; found: number }[]>([]);
+  const variants = useVariants(scope);
+  const { items: picked, setItems: setPicked, shortage } = variants;
 
   const exam = exams?.find((e) => e.code === examCode);
   const { data: counts, isError: countError } = useQuery({
@@ -95,7 +97,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
   const pick = useMutation({
     mutationFn: () =>
-      trainingsApi.pick({
+      variants.generate({
         linkId,
         examCode,
         plan: planEntries,
@@ -105,10 +107,6 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
             ? picked.map((t) => t.id)
             : undefined,
       }),
-    onSuccess: (res) => {
-      setPicked(res.tasks);
-      setShortage(res.shortage);
-    },
   });
 
   const replace = useMutation({
@@ -118,7 +116,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
         examCode,
         plan: replacementPlan(picked ?? [], task),
         scope,
-        exclude: picked?.map((t) => t.id),
+        exclude: variants.exclude,
+        level: variants.level,
       }),
     onSuccess: (res, task) => {
       if (!res.shortage.length && res.tasks.length) {
@@ -133,16 +132,17 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
         asHomework: homework,
         linkId,
         examCode,
-        title: title.trim() || autoTitle,
+        title: variants.name(title.trim() || autoTitle),
         taskIds: picked!.map((t) => t.id),
         dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
       }),
     onSuccess: () => {
-      setPicked(null);
-      setPlan({});
+      if (!variants.finish()) {
+        setPlan({});
+        setTitle("");
+        setDueAt("");
+      }
       void queryClient.invalidateQueries({ queryKey: ["teacher-homework"] });
-      setTitle("");
-      setDueAt("");
       void queryClient.invalidateQueries({ queryKey: ["teacher-trainings"] });
     },
   });
@@ -364,6 +364,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           </select>
         </div>
 
+        {variants.controls}
+        <PlanTemplates key={examCode + scope} exam={examCode} scope={scope} plan={plan} apply={applyPlan} />
         <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
           <span>Срок сдачи</span>
           {DUE_PRESETS.map((p) => (
@@ -392,11 +394,16 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           </button>
           {!linkId && <span className="text-sm text-text-muted">Сначала выберите ученика</span>}
           {pick.isError && (
-            <span className="text-sm text-danger">{apiError(pick.error, "Не удалось подобрать")}</span>
+            <span className="text-sm text-danger">
+              {apiError(
+                pick.error,
+                pick.error instanceof VariantShortage ? pick.error.message : "Не удалось подобрать",
+              )}
+            </span>
           )}
-          {create.isSuccess && !picked && (
+          {create.isSuccess && !pick.isPending && (
             <span role="status" className="text-sm font-semibold text-mint">
-              Работа выдана
+              Работа выдана{picked ? " · открыт следующий вариант" : ""}
             </span>
           )}
         </div>
@@ -404,6 +411,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
       {picked && (
         <section className="space-y-4">
+          {variants.toolbar(title.trim() || autoTitle, busy)}
           <h2 className="font-display text-lg font-bold">Предпросмотр · {picked.length}</h2>
           {replace.isError && (
             <p role="alert" className="text-sm text-danger">
@@ -496,7 +504,9 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           <h2 className="font-display text-lg font-bold">Выданные тренировки</h2>
           <div className="mt-3 space-y-3">
             {visibleTrainings.map((t) => (
-              <TrainingRow key={t.id} training={t} />
+              <div key={t.id} id={"work-" + t.id}>
+                <TrainingRow training={t} />
+              </div>
             ))}
             {visibleTrainings.length === 0 && trainings && (
               <p className="text-sm text-text-muted">
@@ -512,7 +522,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
 function TrainingRow({ training }: { training: Training }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useSearchParams().get("focus") === training.id);
   const { data: detail } = useQuery({
     queryKey: ["teacher-training", training.id],
     queryFn: () => trainingsApi.teacherGet(training.id),

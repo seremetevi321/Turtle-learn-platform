@@ -102,10 +102,10 @@ export class NotificationsService {
         title: t.title,
         body: `${t.student.fullName} решил ${t.homeworkId ? 'домашнюю работу' : t.specialWorkId ? 'пробник' : 'тренировку'}: ${t.score ?? 0} из ${t.maxScore}`,
         href: t.homeworkId
-          ? '/teacher/homework'
+          ? `/teacher/homework?focus=${t.homeworkId}`
           : t.specialWorkId
-            ? '/teacher/special-work'
-            : '/teacher/trainings',
+            ? `/teacher/special-work?focus=${t.specialWorkId}`
+            : `/teacher/trainings?link=${t.linkId}&focus=${t.id}`,
         at: t.submittedAt ?? t.createdAt,
         actionable: false,
       })),
@@ -114,7 +114,7 @@ export class NotificationsService {
         kind: 'lesson' as const,
         title: `${l.subject ?? 'Занятие'} — ${l.link.student.fullName}`,
         body: 'Занятие в ближайшие сутки',
-        href: '/teacher/schedule',
+        href: `/teacher/schedule?focus=${l.id}`,
         at: l.startAt,
         actionable: false,
       })),
@@ -123,7 +123,7 @@ export class NotificationsService {
         kind: 'check' as const,
         title: h.title,
         body: `${h.student.fullName} сдал домашку — ждёт проверки`,
-        href: '/teacher/homework',
+        href: `/teacher/homework?focus=${h.id}`,
         at: h.submittedAt ?? h.createdAt,
         actionable: true,
       })),
@@ -132,7 +132,7 @@ export class NotificationsService {
         kind: 'check' as const,
         title: w.title,
         body: `${w.student.fullName} сдал работу — ждёт проверки`,
-        href: '/teacher/special-work',
+        href: `/teacher/special-work?focus=${w.id}`,
         at: w.submittedAt ?? w.createdAt,
         actionable: true,
       })),
@@ -220,7 +220,7 @@ export class NotificationsService {
         kind: 'lesson' as const,
         title: `${l.subject ?? 'Занятие'} — ${l.teacher.fullName}`,
         body: 'Занятие в ближайшие сутки',
-        href: '/student/schedule',
+        href: `/student/schedule?focus=${l.id}`,
         at: l.startAt,
         actionable: false,
       })),
@@ -229,7 +229,7 @@ export class NotificationsService {
         kind: 'due' as const,
         title: h.title,
         body: 'Срок сдачи — в ближайшие сутки',
-        href: '/student/homework',
+        href: `/student/homework?focus=${h.id}`,
         at: h.dueAt ?? h.createdAt,
         actionable: true,
       })),
@@ -238,7 +238,7 @@ export class NotificationsService {
         kind: 'overdue' as const,
         title: h.title,
         body: 'Просрочено — но сдать всё ещё можно',
-        href: '/student/homework',
+        href: `/student/homework?focus=${h.id}`,
         at: h.dueAt ?? h.createdAt,
         actionable: true,
       })),
@@ -247,7 +247,7 @@ export class NotificationsService {
         kind: 'graded' as const,
         title: h.title,
         body: h.grade ? `Проверено, оценка: ${h.grade}` : 'Домашку проверили',
-        href: '/student/homework',
+        href: `/student/homework?focus=${h.id}`,
         at: h.checkedAt ?? h.createdAt,
         actionable: false,
       })),
@@ -259,7 +259,7 @@ export class NotificationsService {
           w.score !== null
             ? `Проверено: ${w.score} из ${w.maxScore ?? (w.scale === 'POINTS_5' ? 5 : 100)}`
             : 'Работу проверили',
-        href: '/student/special-work',
+        href: `/student/special-work?focus=${w.id}`,
         at: w.checkedAt ?? w.createdAt,
         actionable: false,
       })),
@@ -321,7 +321,7 @@ export class NotificationsService {
         ? `${m.conversation?.title ?? 'Группа'} · ${sender}`
         : sender,
       body: m.text ?? 'Прислал файл',
-      href,
+      href: `${href}?thread=${m.conversationId}`,
       at: m.createdAt,
       actionable: true,
     };

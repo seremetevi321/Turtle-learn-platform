@@ -1,5 +1,9 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { toDateTimeInput } from "@/lib/dates";
+import { scheduleApi } from "@/lib/endpoints";
+import { apiError } from "@/lib/bank";
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Lesson } from "@/lib/types";
@@ -13,11 +17,7 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 function sameDay(a: Date, b: Date) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
 /**
@@ -26,8 +26,10 @@ function sameDay(a: Date, b: Date) {
  */
 export function LessonCalendar({
   lessons,
+  canMove = false,
   renderLessonLabel,
 }: {
+  canMove?: boolean;
   lessons: Lesson[];
   renderLessonLabel: (lesson: Lesson) => string;
 }) {
@@ -35,6 +37,30 @@ export function LessonCalendar({
   const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
   const [selected, setSelected] = useState<Date>(today);
 
+  const [moving, setMoving] = useState<Lesson | null>(null);
+  const [date, setDate] = useState("");
+  const cache = useQueryClient();
+  const move = useMutation({
+    mutationFn: scheduleApi.moveLesson,
+    onSuccess: async (_, data) => {
+      const dest = new Date(data.startAt);
+      setCursor(new Date(dest.getFullYear(), dest.getMonth(), 1));
+      setSelected(dest);
+      setMoving(null);
+      void cache.invalidateQueries({ queryKey: ["notifications"] });
+      await cache.invalidateQueries({ queryKey: ["teacher-lessons"] });
+    },
+    onError: () => cache.invalidateQueries({ queryKey: ["teacher-lessons"] }),
+  });
+  function prepare(lesson: Lesson, target?: Date) {
+    if (!canMove || move.isPending || lesson.status !== "SCHEDULED" || new Date(lesson.startAt) <= new Date())
+      return;
+    const dest = new Date(lesson.startAt);
+    if (target) dest.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
+    move.reset();
+    setMoving(lesson);
+    setDate(toDateTimeInput(dest));
+  }
   const { cells, monthLabel } = useMemo(() => {
     const firstOfMonth = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const shift = (firstOfMonth.getDay() + 6) % 7; // понедельник = 0
@@ -74,7 +100,7 @@ export function LessonCalendar({
 
   return (
     <div className="sheet p-4 md:p-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-y-1 items-center justify-between">
         <h3 className="font-display font-semibold capitalize">{monthLabel}</h3>
         <div className="flex items-center gap-1">
           <button
@@ -119,8 +145,20 @@ export function LessonCalendar({
           return (
             <button
               key={i}
+              aria-pressed={isSelected}
+              aria-label={d.toLocaleDateString("ru-RU", { dateStyle: "long" }) + ", занятий " + items.length}
+              onDragOver={(e) => {
+                if (canMove && e.dataTransfer.types.includes("application/x-turtle-lesson"))
+                  e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = e.dataTransfer.getData("application/x-turtle-lesson");
+                const l = lessons.find((x) => x.id === id);
+                if (l) prepare(l, d);
+              }}
               onClick={() => setSelected(d)}
-              className={`aspect-square rounded-xl p-1 flex flex-col items-center justify-start gap-0.5 text-sm transition-colors ${
+              className={`min-h-10 min-w-0 w-full sm:aspect-square rounded-xl p-1 flex flex-col items-center justify-start gap-0.5 text-sm transition-colors ${
                 isSelected
                   ? "bg-primary text-white"
                   : isToday
@@ -136,9 +174,7 @@ export function LessonCalendar({
                   {items.slice(0, 3).map((l) => (
                     <span
                       key={l.id}
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? "bg-white" : STATUS_DOT[l.status]
-                      }`}
+                      className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-white" : STATUS_DOT[l.status]}`}
                     />
                   ))}
                 </span>
@@ -160,7 +196,12 @@ export function LessonCalendar({
         </p>
         <ul className="mt-2 space-y-1.5">
           {selectedLessons.map((lesson) => (
-            <li key={lesson.id} className="flex items-center gap-2 text-sm">
+            <li
+              key={lesson.id}
+              draggable={canMove && lesson.status === "SCHEDULED" && new Date(lesson.startAt) > today}
+              onDragStart={(e) => e.dataTransfer.setData("application/x-turtle-lesson", lesson.id)}
+              className="flex items-center gap-2 text-sm [&[draggable=true]]:cursor-grab"
+            >
               <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[lesson.status]}`} />
               <span className="font-medium">
                 {new Date(lesson.startAt).toLocaleTimeString("ru-RU", {
@@ -169,12 +210,78 @@ export function LessonCalendar({
                 })}
               </span>
               <span className="truncate text-foreground/80">{renderLessonLabel(lesson)}</span>
+              {canMove && lesson.status === "SCHEDULED" && new Date(lesson.startAt) > today && (
+                <button
+                  type="button"
+                  className="tool-button ml-auto text-primary"
+                  disabled={move.isPending}
+                  onClick={() => prepare(lesson)}
+                >
+                  Перенести
+                </button>
+              )}
             </li>
           ))}
-          {selectedLessons.length === 0 && (
-            <p className="text-sm text-text-muted">Занятий нет.</p>
-          )}
+          {selectedLessons.length === 0 && <p className="text-sm text-text-muted">Занятий нет.</p>}
         </ul>
+        {canMove && selectedLessons.some((l) => l.status === "SCHEDULED" && new Date(l.startAt) > today) && (
+          <p className="hidden lg:block mt-2 text-xs text-text-muted">
+            Можно перетащить урок на дату в календаре и подтвердить время.
+          </p>
+        )}
+        {moving && (
+          <form
+            className="tile p-3 mt-3 space-y-3 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!move.isPending && date)
+                move.mutate({
+                  id: moving.id,
+                  previousStart: moving.startAt,
+                  startAt: new Date(date).toISOString(),
+                });
+            }}
+          >
+            <b>{renderLessonLabel(moving)}</b>
+            <p>
+              Переносим только урок {new Date(moving.startAt).toLocaleString("ru-RU")}. Длительность
+              сохранится.
+            </p>
+            <label className="block">
+              Новая дата и время
+              <input
+                required
+                disabled={move.isPending}
+                className="block w-full min-w-0 p-2 rounded-xl bg-surface"
+                type="datetime-local"
+                value={date}
+                min={toDateTimeInput(today)}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            {move.isError && (
+              <p role="alert" className="text-danger">
+                {apiError(move.error, "Не удалось перенести занятие")}
+              </p>
+            )}
+            <div className="flex gap-2 flex-wrap">
+              <button
+                disabled={move.isPending || !date || toDateTimeInput(new Date(moving.startAt)) === date}
+                className="quick-action"
+              >
+                {move.isPending ? "Переносим…" : "Подтвердить перенос"}
+              </button>
+              <button type="button" disabled={move.isPending} onClick={() => setMoving(null)}>
+                Отмена
+              </button>
+            </div>
+          </form>
+        )}
+        {move.isSuccess && !moving && (
+          <p role="status" className="text-sm mt-2">
+            Урок перенесён на {new Date(move.variables.startAt).toLocaleString("ru-RU")}
+          </p>
+        )}
       </div>
     </div>
   );

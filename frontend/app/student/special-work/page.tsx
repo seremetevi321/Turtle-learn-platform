@@ -1,4 +1,6 @@
 "use client";
+import { Retry, Failure } from "@/components/feedback";
+import { useSearchParams } from "next/navigation";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -18,14 +20,17 @@ const TYPE_LABELS: Record<SpecialWorkType, string> = {
 };
 
 export default function StudentSpecialWorkPage() {
-  const { data: works, isLoading } = useQuery({
+  const {
+    data: works,
+    isLoading,
+    isError: failed,
+    refetch,
+  } = useQuery({
     queryKey: ["student-special-work"],
     queryFn: specialWorkApi.studentList,
   });
 
-  const sorted = works
-    ? [...works].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
-    : [];
+  const sorted = works ? [...works].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)) : [];
 
   return (
     <div>
@@ -35,11 +40,14 @@ export default function StudentSpecialWorkPage() {
       />
 
       <div className="px-6 md:px-10 pb-10 space-y-3">
+        {failed && <Retry retry={refetch} />}
         {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
         {sorted.map((work) => (
-          <WorkRow key={work.id} work={work} />
+          <div key={work.id} id={"work-" + work.id}>
+            <WorkRow work={work} />
+          </div>
         ))}
-        {sorted.length === 0 && !isLoading && (
+        {sorted.length === 0 && !failed && !isLoading && (
           <TurtleEmpty
             pose="read"
             title="Спецработ пока нет"
@@ -58,7 +66,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
     url: string;
     name: string;
   } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useSearchParams().get("focus") === work.id);
   const max = workMaxScore(work);
   const byCriteria = (work.criteria?.length ?? 0) > 0;
 
@@ -74,10 +82,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
     },
   });
 
-  const statusMap: Record<
-    string,
-    { label: string; className: string; accent: string }
-  > = {
+  const statusMap: Record<string, { label: string; className: string; accent: string }> = {
     ASSIGNED: {
       label: "Нужно решить",
       className: "bg-yellow/20 text-warning",
@@ -117,19 +122,14 @@ function WorkRow({ work }: { work: SpecialWork }) {
           {work.topics?.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {work.topics.map((topic) => (
-                <span
-                  key={topic}
-                  className="rounded-md bg-surface-muted px-2 py-0.5 text-xs text-text-muted"
-                >
+                <span key={topic} className="rounded-md bg-surface-muted px-2 py-0.5 text-xs text-text-muted">
                   {topic}
                 </span>
               ))}
             </div>
           )}
         </div>
-        <span
-          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${status.className}`}
-        >
+        <span className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${status.className}`}>
           {status.label}
         </span>
       </div>
@@ -150,15 +150,14 @@ function WorkRow({ work }: { work: SpecialWork }) {
         </div>
       )}
 
-      {work.training &&
-        (work.status === "ASSIGNED" || work.status === "OVERDUE") && (
-          <Link
-            href={`/student/trainings/${work.training.id}`}
-            className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
-          >
-            Решить пробник на сайте
-          </Link>
-        )}
+      {work.training && (work.status === "ASSIGNED" || work.status === "OVERDUE") && (
+        <Link
+          href={`/student/trainings/${work.training.id}`}
+          className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-dark"
+        >
+          Решить пробник на сайте
+        </Link>
+      )}
 
       {!work.training && work.status === "ASSIGNED" && (
         <div className="mt-3">
@@ -195,6 +194,7 @@ function WorkRow({ work }: { work: SpecialWork }) {
               >
                 Отправить
               </button>
+              <Failure error={submit.error} />
             </form>
           )}
         </div>
@@ -208,15 +208,9 @@ function WorkRow({ work }: { work: SpecialWork }) {
           <div className="flex items-center gap-4">
             <p className="font-display text-[2.3rem] font-extrabold leading-none text-primary">
               {work.score}
-              <span className="text-[1.1rem] font-bold text-text-muted">
-                /{max}
-              </span>
+              <span className="text-[1.1rem] font-bold text-text-muted">/{max}</span>
             </p>
-            {work.feedback && (
-              <p className="min-w-0 text-sm text-foreground/75">
-                {work.feedback}
-              </p>
-            )}
+            {work.feedback && <p className="min-w-0 text-sm text-foreground/75">{work.feedback}</p>}
           </div>
 
           {work.training && (
@@ -242,27 +236,19 @@ function WorkRow({ work }: { work: SpecialWork }) {
                   <li key={criterion.id}>
                     <div className="flex items-baseline justify-between gap-3 text-sm">
                       <span className="min-w-0">
-                        <span className="font-display font-bold text-text-muted">
-                          К{i + 1}.{" "}
-                        </span>
+                        <span className="font-display font-bold text-text-muted">К{i + 1}. </span>
                         {criterion.title}
                       </span>
                       <span
                         className={`shrink-0 font-display font-bold ${
-                          full
-                            ? "text-mint"
-                            : zero
-                              ? "text-danger"
-                              : "text-warning"
+                          full ? "text-mint" : zero ? "text-danger" : "text-warning"
                         }`}
                       >
                         {criterion.awardedPoints}/{criterion.maxPoints}
                       </span>
                     </div>
                     {criterion.comment && (
-                      <p className="mt-0.5 text-xs text-text-muted">
-                        {criterion.comment}
-                      </p>
+                      <p className="mt-0.5 text-xs text-text-muted">{criterion.comment}</p>
                     )}
                   </li>
                 );

@@ -1,4 +1,5 @@
 "use client";
+import { Retry } from "@/components/feedback";
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -17,15 +18,19 @@ export default function TeacherFinancePage() {
   const [cursor, setCursor] = useState(new Date());
   const month = monthKey(cursor);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["finance", month],
     queryFn: () => financeApi.report(month),
   });
 
   const summary = data?.summary;
+  const [filter, setFilter] = useState("");
+  const matches = (s: string) => s.toLowerCase().includes(filter.trim().toLowerCase());
+  const shown = data?.lessons.filter((l) => matches(l.studentName));
 
   return (
     <div>
+      {isError && <Retry retry={refetch} />}
       <PageHeader
         title="Финансы"
         subtitle="Проведённые занятия и ваш заработок за месяц. Оплату за занятия указывает руководитель."
@@ -80,22 +85,34 @@ export default function TeacherFinancePage() {
               />
             </div>
 
+            {!!data.lessons.length && (
+              <input
+                className="sheet p-3 w-full mt-4"
+                type="search"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder="Найти ученика в отчёте"
+                aria-label="Найти ученика в отчёте"
+              />
+            )}
             {summary.perStudent.length > 0 && (
               <div className="mt-6 sheet p-5">
                 <h3 className="font-display font-semibold">По ученикам</h3>
                 <ul className="mt-3 space-y-2">
-                  {summary.perStudent.map((s) => (
-                    <li
-                      key={s.studentName}
-                      className="flex items-center justify-between border-b border-border-subtle pb-2 text-sm last:border-0"
-                    >
-                      <span>{s.studentName}</span>
-                      <span className="text-text-muted">
-                        {s.lessons} зан. ·{" "}
-                        <span className="font-semibold text-foreground">{money(s.earned)}</span>
-                      </span>
-                    </li>
-                  ))}
+                  {summary.perStudent
+                    .filter((s) => matches(s.studentName))
+                    .map((s, i) => (
+                      <li
+                        key={s.studentName + i}
+                        className="flex items-center justify-between border-b border-border-subtle pb-2 text-sm last:border-0"
+                      >
+                        <span>{s.studentName}</span>
+                        <span className="text-text-muted">
+                          {s.lessons} зан. ·{" "}
+                          <span className="font-semibold text-foreground">{money(s.earned)}</span>
+                        </span>
+                      </li>
+                    ))}
                 </ul>
               </div>
             )}
@@ -106,13 +123,14 @@ export default function TeacherFinancePage() {
             </p>
 
             <div className="mt-3 space-y-2">
-              {data.lessons.map((row) => (
+              {filter && shown?.length === 0 && <p>Нет совпадений</p>}
+              {shown?.map((row) => (
                 <PaymentRow key={row.lessonId} row={row} />
               ))}
               {data.lessons.length === 0 && (
                 <p className="text-sm text-text-muted">
-                  В этом месяце ещё нет проведённых занятий. Отметьте занятие как «Проведён» в
-                  расписании — оно появится здесь.
+                  В этом месяце ещё нет проведённых занятий. Отметьте занятие как «Проведён» в расписании —
+                  оно появится здесь.
                 </p>
               )}
             </div>
@@ -136,9 +154,7 @@ function StatCard({
 }) {
   return (
     <div className="sheet lift p-5">
-      <p className={`font-display text-2xl font-extrabold ${accent ?? "text-foreground"}`}>
-        {value}
-      </p>
+      <p className={`font-display text-2xl font-extrabold ${accent ?? "text-foreground"}`}>{value}</p>
       <p className="mt-1 text-sm text-text-muted">{label}</p>
       {hint && <p className="mt-1 text-xs text-text-muted">{hint}</p>}
     </div>

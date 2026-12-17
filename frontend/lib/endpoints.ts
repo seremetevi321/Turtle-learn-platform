@@ -40,17 +40,14 @@ export const linksApi = {
   myStudents: () => api.get<TeacherStudentLink[]>("/teacher/students").then((r) => r.data),
   myTeachers: () => api.get<TeacherStudentLink[]>("/student/teachers").then((r) => r.data),
   /** Бывшие ученики — для истории */
-  archivedStudents: () =>
-    api.get<TeacherStudentLink[]>("/teacher/students/archived").then((r) => r.data),
+  archivedStudents: () => api.get<TeacherStudentLink[]>("/teacher/students/archived").then((r) => r.data),
   /** Преподаватель завершает занятия: история остаётся, писать нельзя */
-  archive: (linkId: string) =>
-    api.post(`/teacher/students/${linkId}/archive`).then((r) => r.data),
+  archive: (linkId: string) => api.post(`/teacher/students/${linkId}/archive`).then((r) => r.data),
   /** Ученик сам уходит от преподавателя */
   leave: (linkId: string) => api.post(`/student/teachers/${linkId}/leave`).then((r) => r.data),
   addNote: (linkId: string, text: string) =>
     api.post(`/teacher/students/${linkId}/notes`, { text }).then((r) => r.data),
-  listNotes: (linkId: string) =>
-    api.get(`/teacher/students/${linkId}/notes`).then((r) => r.data),
+  listNotes: (linkId: string) => api.get(`/teacher/students/${linkId}/notes`).then((r) => r.data),
 };
 
 export interface Invite {
@@ -69,14 +66,23 @@ export const invitesApi = {
 };
 
 export const scheduleApi = {
+  moveLesson: (data: { id: string; startAt: string; previousStart: string }) =>
+    api.patch("/teacher/lessons/" + data.id + "/move", {
+      startAt: data.startAt,
+      previousStart: data.previousStart,
+    }),
   teacherLessons: () => api.get<Lesson[]>("/teacher/lessons").then((r) => r.data),
   studentLessons: () => api.get<Lesson[]>("/student/lessons").then((r) => r.data),
-  createLesson: (data: { linkId: string; startAt: string; endAt: string; subject?: string; attachments?: string[]; meetingUrl?: string }) =>
-    api.post<Lesson>("/teacher/lessons", data).then((r) => r.data),
-  cancelLesson: (id: string) =>
-    api.patch(`/teacher/lessons/${id}/cancel`).then((r) => r.data),
-  completeLesson: (id: string) =>
-    api.patch(`/teacher/lessons/${id}/complete`).then((r) => r.data),
+  createLesson: (data: {
+    linkId: string;
+    startAt: string;
+    endAt: string;
+    subject?: string;
+    attachments?: string[];
+    meetingUrl?: string;
+  }) => api.post<Lesson>("/teacher/lessons", data).then((r) => r.data),
+  cancelLesson: (id: string) => api.patch(`/teacher/lessons/${id}/cancel`).then((r) => r.data),
+  completeLesson: (id: string) => api.patch(`/teacher/lessons/${id}/complete`).then((r) => r.data),
 };
 
 export const homeworkApi = {
@@ -97,8 +103,7 @@ export const homeworkApi = {
 };
 
 export const filesApi = {
-  listForLink: (linkId: string) =>
-    api.get<FileLibraryItem[]>(`/files/link/${linkId}`).then((r) => r.data),
+  listForLink: (linkId: string) => api.get<FileLibraryItem[]>(`/files/link/${linkId}`).then((r) => r.data),
   add: (data: { linkId: string; title: string; fileUrl: string; folder?: string }) =>
     api.post<FileLibraryItem>("/files", data).then((r) => r.data),
 };
@@ -149,8 +154,7 @@ export const profileApi = {
     subjects?: string[];
     timezone?: string;
     avatarUrl?: string | null;
-  }) =>
-    api.patch<FullTeacherProfile>("/teacher/profile", data).then((r) => r.data),
+  }) => api.patch<FullTeacherProfile>("/teacher/profile", data).then((r) => r.data),
   getStudent: () => api.get<FullStudentProfile>("/student/profile").then((r) => r.data),
   updateStudent: (data: { fullName?: string; grade?: string; avatarUrl?: string | null }) =>
     api.patch<FullStudentProfile>("/student/profile", data).then((r) => r.data),
@@ -245,10 +249,7 @@ export interface SpecialWork {
 }
 
 /** Максимум работы с учётом критериев: первичный балл экзамена — не 100 и не 5 */
-export function workMaxScore(work: {
-  maxScore?: number | null;
-  scale: ScoreScale;
-}): number {
+export function workMaxScore(work: { maxScore?: number | null; scale: ScoreScale }): number {
   return work.maxScore ?? (work.scale === "POINTS_5" ? 5 : 100);
 }
 
@@ -356,8 +357,7 @@ export interface RecurringSlot {
 }
 
 export const slotsApi = {
-  list: (linkId: string) =>
-    api.get<RecurringSlot[]>(`/teacher/students/${linkId}/slots`).then((r) => r.data),
+  list: (linkId: string) => api.get<RecurringSlot[]>(`/teacher/students/${linkId}/slots`).then((r) => r.data),
   create: (
     linkId: string,
     data: {
@@ -369,17 +369,12 @@ export const slotsApi = {
     },
   ) =>
     api
-      .post<{ slot: RecurringSlot; lessonsCreated: number }>(
-        `/teacher/students/${linkId}/slots`,
-        data,
-      )
+      .post<{ slot: RecurringSlot; lessonsCreated: number }>(`/teacher/students/${linkId}/slots`, data)
       .then((r) => r.data),
   remove: (linkId: string, slotId: string) =>
     api.delete(`/teacher/students/${linkId}/slots/${slotId}`).then((r) => r.data),
   regenerate: (linkId: string) =>
-    api
-      .post<{ lessonsCreated: number }>(`/teacher/students/${linkId}/slots/regenerate`)
-      .then((r) => r.data),
+    api.post<{ lessonsCreated: number }>(`/teacher/students/${linkId}/slots/regenerate`).then((r) => r.data),
 };
 
 export const chatApi = {
@@ -395,13 +390,10 @@ export const chatApi = {
   markRead: (conversationId: string) =>
     api.post(`/chat/conversations/${conversationId}/read`).then((r) => r.data),
   unread: () =>
-    api
-      .get<{ total: number; byConversation: Record<string, number> }>("/chat/unread")
-      .then((r) => r.data),
+    api.get<{ total: number; byConversation: Record<string, number> }>("/chat/unread").then((r) => r.data),
   createGroup: (data: { title: string; linkIds: string[] }) =>
     api.post<{ id: string }>("/chat/groups", data).then((r) => r.data),
-  renameGroup: (id: string, title: string) =>
-    api.patch(`/chat/groups/${id}`, { title }).then((r) => r.data),
+  renameGroup: (id: string, title: string) => api.patch(`/chat/groups/${id}`, { title }).then((r) => r.data),
   addMembers: (id: string, linkIds: string[]) =>
     api.post(`/chat/groups/${id}/members`, { linkIds }).then((r) => r.data),
   removeMember: (id: string, userId: string) =>
@@ -458,8 +450,7 @@ export interface StudentStats {
 }
 
 export const statsApi = {
-  forLink: (linkId: string) =>
-    api.get<StudentStats>(`/teacher/links/${linkId}/stats`).then((r) => r.data),
+  forLink: (linkId: string) => api.get<StudentStats>(`/teacher/links/${linkId}/stats`).then((r) => r.data),
   forStudent: () => api.get<StudentStats>("/student/stats").then((r) => r.data),
 };
 

@@ -14,7 +14,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { ScheduleService } from './schedule.service';
-import { CreateLessonDto } from './dto/create-lesson.dto';
+import { CreateLessonDto, MoveLessonDto } from './dto/create-lesson.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller()
@@ -37,6 +37,16 @@ export class ScheduleController {
   @Roles(Role.STUDENT)
   listForStudent(@CurrentUser() user: JwtPayload) {
     return this.scheduleService.listForStudent(user.sub);
+  }
+
+  @Patch('teacher/lessons/:id/move')
+  @Roles(Role.TEACHER)
+  move(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: MoveLessonDto,
+  ) {
+    return this.scheduleService.move(user.sub, id, dto);
   }
 
   @Patch('teacher/lessons/:id/complete')

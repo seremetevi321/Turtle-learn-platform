@@ -5,7 +5,13 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessagesSquare, Trash2 } from "lucide-react";
 import { StatTile } from "@/components/surfaces";
-import { MoneyForm, MonthSwitcher, PricingEditor, ResetPasswordButton, TeacherStatusChip } from "@/components/admin-ui";
+import {
+  MoneyForm,
+  MonthSwitcher,
+  PricingEditor,
+  ResetPasswordButton,
+  TeacherStatusChip,
+} from "@/components/admin-ui";
 import { adminApi, ago, monthKey, rub, shortDate } from "@/lib/admin";
 import { apiError } from "@/lib/bank";
 
@@ -20,7 +26,11 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
   const queryClient = useQueryClient();
   const [cursor, setCursor] = useState(new Date());
   const month = monthKey(cursor);
-  const { data: t, isLoading, error } = useQuery({
+  const {
+    data: t,
+    isLoading,
+    error,
+  } = useQuery({
     queryKey: ["admin-teacher", id, month],
     queryFn: () => adminApi.teacher(id, month),
   });
@@ -31,7 +41,10 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
   };
   const approve = useMutation({ mutationFn: () => adminApi.approve(id), onSuccess: refresh });
   const dismiss = useMutation({ mutationFn: () => adminApi.dismiss(id), onSuccess: refresh });
-  const removePayout = useMutation({ mutationFn: (pid: string) => adminApi.removePayout(pid), onSuccess: refresh });
+  const removePayout = useMutation({
+    mutationFn: (pid: string) => adminApi.removePayout(pid),
+    onSuccess: refresh,
+  });
   const settle = useMutation({
     mutationFn: ({ lessonId, done }: { lessonId: string; done: boolean }) =>
       done ? adminApi.completeLesson(lessonId) : adminApi.cancelLesson(lessonId),
@@ -39,7 +52,8 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
   });
 
   if (isLoading) return <p className="px-6 pt-8 text-sm text-text-muted md:px-10">Загружаем…</p>;
-  if (error || !t) return <p className="px-6 pt-8 text-sm text-danger md:px-10">{apiError(error, "Не нашли репетитора")}</p>;
+  if (error || !t)
+    return <p className="px-6 pt-8 text-sm text-danger md:px-10">{apiError(error, "Не нашли репетитора")}</p>;
 
   const active = t.students.filter((s) => s.status !== "ARCHIVED");
   const archived = t.students.filter((s) => s.status === "ARCHIVED");
@@ -47,7 +61,10 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
   return (
     <div>
       <div className="px-6 pt-6 md:px-10">
-        <Link href="/admin/teachers" className="inline-flex items-center gap-1.5 text-sm font-medium text-text-muted hover:text-primary">
+        <Link
+          href="/admin/teachers"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-text-muted hover:text-primary"
+        >
           <ArrowLeft size={15} /> Все репетиторы
         </Link>
       </div>
@@ -100,7 +117,9 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
         </div>
       </div>
       {(approve.isError || dismiss.isError) && (
-        <p className="px-6 pb-3 text-sm text-danger md:px-10">{apiError(approve.error ?? dismiss.error, "Не получилось")}</p>
+        <p className="px-6 pb-3 text-sm text-danger md:px-10">
+          {apiError(approve.error ?? dismiss.error, "Не получилось")}
+        </p>
       )}
 
       <div className="space-y-6 px-6 pb-10 md:px-10">
@@ -108,8 +127,17 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
           <MonthSwitcher cursor={cursor} onChange={setCursor} />
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile value={t.lessons.completed} label="Занятий проведено" hint={`${t.hours} ч, отменено ${t.lessons.cancelled}`} tone="blue" />
-          <StatTile value={rub(t.money?.accrued ?? 0)} label="Начислено за месяц" hint={`выплачено ${rub(t.money?.paidOut ?? 0)}`} />
+          <StatTile
+            value={t.lessons.completed}
+            label="Занятий проведено"
+            hint={`${t.hours} ч, отменено ${t.lessons.cancelled}`}
+            tone="blue"
+          />
+          <StatTile
+            value={rub(t.money?.accrued ?? 0)}
+            label="Начислено за месяц"
+            hint={`выплачено ${rub(t.money?.paidOut ?? 0)}`}
+          />
           <StatTile value={rub(t.owed)} label="Вы должны" hint="за всё время, с учётом выплат" tone="coral" />
           <StatTile
             value={t.avgCheckHours !== null ? `${t.avgCheckHours} ч` : "—"}
@@ -121,8 +149,8 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
         <section className="sheet p-5">
           <h2 className="font-display font-semibold">Ученики и оплата</h2>
           <p className="mt-1 text-xs text-text-muted">
-            Сколько ученик платит вам за занятие и сколько из этого получает репетитор. Репетитор видит только свою
-            сумму; цену для ученика — нет.
+            Сколько ученик платит вам за занятие и сколько из этого получает репетитор. Репетитор видит только
+            свою сумму; цену для ученика — нет.
           </p>
           <ul className="mt-4 divide-y divide-border-subtle">
             {active.map((s) => (
@@ -130,10 +158,13 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <Link href={`/admin/students/${s.student.id}`} className="font-semibold hover:text-primary">
                     {s.student.fullName}
-                    {s.student.grade && <span className="font-normal text-text-muted">, {s.student.grade}</span>}
+                    {s.student.grade && (
+                      <span className="font-normal text-text-muted">, {s.student.grade}</span>
+                    )}
                   </Link>
                   <span className="text-xs text-text-muted">
-                    с {shortDate(s.since)}, в этом месяце {s.lessonsThisMonth} зан., последнее {shortDate(s.lastLessonAt)}
+                    с {shortDate(s.since)}, в этом месяце {s.lessonsThisMonth} зан., последнее{" "}
+                    {shortDate(s.lastLessonAt)}
                     {s.nextLessonAt ? `, следующее ${shortDate(s.nextLessonAt)}` : ", следующего нет"}
                   </span>
                 </div>
@@ -168,7 +199,7 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
           <section className="sheet p-5">
             <h2 className="font-display font-semibold">Занятия за месяц</h2>
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[480px] text-left text-sm">
+              <table className="roster-table w-full min-w-[480px] text-left text-sm">
                 <thead className="text-xs text-text-muted">
                   <tr>
                     <th className="py-1.5 pr-3 font-semibold">Когда</th>
@@ -181,11 +212,21 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
                 <tbody>
                   {t.lessonList.map((l) => (
                     <tr key={l.id} className="border-t border-border-subtle">
-                      <td className="py-2 pr-3 tabular-nums">
-                        {new Date(l.startAt).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      <td data-label="Когда" className="py-2 pr-3 tabular-nums">
+                        {new Date(l.startAt).toLocaleString("ru-RU", {
+                          day: "numeric",
+                          month: "short",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </td>
-                      <td className="py-2 pr-3">{l.studentName}</td>
-                      <td className={`py-2 pr-3 text-xs ${LESSON_STATUS[l.status].className}`}>
+                      <td data-label="Ученик" className="py-2 pr-3">
+                        {l.studentName}
+                      </td>
+                      <td
+                        data-label="Статус"
+                        className={`py-2 pr-3 text-xs ${LESSON_STATUS[l.status].className}`}
+                      >
                         {l.status === "SCHEDULED" && new Date(l.startAt) < new Date() ? (
                           // Прошедшее, но не отмеченное занятие — руководитель может отметить сам
                           <span className="inline-flex items-center gap-1">
@@ -209,8 +250,12 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
                           LESSON_STATUS[l.status].label
                         )}
                       </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{l.status === "COMPLETED" ? rub(l.charge) : ""}</td>
-                      <td className="py-2 text-right tabular-nums">{l.status === "COMPLETED" ? rub(l.pay) : ""}</td>
+                      <td data-label="Ученик платит" className="py-2 pr-3 text-right tabular-nums">
+                        {l.status === "COMPLETED" ? rub(l.charge) : ""}
+                      </td>
+                      <td data-label="Репетитору" className="py-2 text-right tabular-nums">
+                        {l.status === "COMPLETED" ? rub(l.pay) : ""}
+                      </td>
                     </tr>
                   ))}
                   {t.lessonList.length === 0 && (
@@ -228,7 +273,9 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
           <section className="sheet space-y-4 p-5">
             <div>
               <h2 className="font-display font-semibold">Выплаты</h2>
-              <p className="mt-1 text-xs text-text-muted">Отметьте, сколько и когда вы перевели репетитору.</p>
+              <p className="mt-1 text-xs text-text-muted">
+                Отметьте, сколько и когда вы перевели репетитору.
+              </p>
             </div>
             <MoneyForm
               submitLabel="Записать выплату"

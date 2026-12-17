@@ -1,4 +1,5 @@
 "use client";
+import { useSearchParams } from "next/navigation";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,14 +14,14 @@ import type { ChatMessage, Conversation, Role } from "@/lib/types";
 
 /** Широкий экран: список и переписка видны рядом; на телефоне — по очереди */
 function subscribeWide(notify: () => void) {
-  const query = window.matchMedia("(min-width: 640px)");
+  const query = window.matchMedia("(min-width: 1024px)");
   query.addEventListener("change", notify);
   return () => query.removeEventListener("change", notify);
 }
 function useIsWide() {
   return useSyncExternalStore(
     subscribeWide,
-    () => window.matchMedia("(min-width: 640px)").matches,
+    () => window.matchMedia("(min-width: 1024px)").matches,
     () => true,
   );
 }
@@ -66,23 +67,41 @@ export function ChatView({ myRole, emptyHint }: { myRole: Role; emptyHint: strin
     queryFn: chatApi.conversations,
   });
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const params = useSearchParams(),
+    linkId = params.get("link"),
+    thread = params.get("thread");
+  const [selectedId, setSelectedId] = useState<string | null | undefined>(undefined);
   const [creating, setCreating] = useState(false);
   const [managing, setManaging] = useState(false);
 
   const list = conversations ?? [];
+  const [filter, setFilter] = useState("");
+  const found =
+    list.length < 2
+      ? list
+      : list.filter((c) =>
+          [c.title, ...c.members.map((m) => m.name)]
+            .join(" ")
+            .toLowerCase()
+            .includes(filter.trim().toLowerCase()),
+        );
   // Открыта только явно выбранная беседа. Раньше без выбора открывалась
   // самая свежая — и когда новое сообщение поднимало наверх другую беседу,
   // открытая сама переключалась: пропадал черновик, а чужие сообщения
   // помечались прочитанными, хотя их никто не видел.
-  const activeId = list.some((c) => c.id === selectedId) ? selectedId : null;
+  const activeId =
+    selectedId === undefined
+      ? (list.find((c) => (thread ? c.id === thread : linkId && c.linkId === linkId))?.id ?? null)
+      : list.some((c) => c.id === selectedId)
+        ? selectedId
+        : null;
   const active = list.find((c) => c.id === activeId) ?? null;
 
   const onRemoved = useCallback(
     (conversationId: string) => {
       setSelectedId((current) => (current === conversationId ? null : current));
     },
-    [],
+    [setSelectedId],
   );
   useConversationEvents(onRemoved);
 
@@ -105,9 +124,9 @@ export function ChatView({ myRole, emptyHint }: { myRole: Role; emptyHint: strin
 
   return (
     <>
-      <div className="flex h-[calc(100vh-140px)] min-h-[420px] border-t border-border-subtle">
+      <div className="flex h-[calc(100dvh-140px)] min-h-[420px] border-t border-border-subtle">
         {showList && (
-          <aside className="flex w-full shrink-0 flex-col border-r border-border-subtle sm:w-80">
+          <aside className="flex w-full shrink-0 flex-col border-r border-border-subtle lg:w-72 xl:w-80">
             {myRole === "TEACHER" && (
               <div className="border-b border-border-subtle p-3">
                 <button
@@ -119,11 +138,26 @@ export function ChatView({ myRole, emptyHint }: { myRole: Role; emptyHint: strin
               </div>
             )}
 
+            {list.length > 1 && (
+              <div className="p-3">
+                <input
+                  type="search"
+                  className="w-full rounded-xl bg-surface-muted p-3 text-sm"
+                  placeholder="Чат или участник"
+                  aria-label="Поиск беседы"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                />
+              </div>
+            )}
             <div className="flex-1 overflow-y-auto">
+              {list.length > 0 && found.length === 0 && (
+                <p className="text-sm p-4 text-text-muted">Нет подходящих бесед</p>
+              )}
               {list.length === 0 && (
                 <p className="px-5 py-10 text-center text-sm text-text-muted">{emptyHint}</p>
               )}
-              {list.map((c) => {
+              {found.map((c) => {
                 const isActive = c.id === activeId;
                 const preview = c.lastMessage
                   ? `${c.lastMessage.mine ? "Вы: " : c.type === "GROUP" ? `${c.lastMessage.senderName}: ` : ""}${
@@ -313,13 +347,13 @@ function Thread({
             message={m}
             mine={m.senderUserId === myUserId}
             // В группе подписываем автора, если предыдущее сообщение не его
-            showSender={isGroup && m.senderUserId !== myUserId && messages[i - 1]?.senderUserId !== m.senderUserId}
+            showSender={
+              isGroup && m.senderUserId !== myUserId && messages[i - 1]?.senderUserId !== m.senderUserId
+            }
           />
         ))}
         {!loading && !error && messages.length === 0 && (
-          <p className="pt-10 text-center text-sm text-text-muted">
-            Сообщений пока нет — начните разговор.
-          </p>
+          <p className="pt-10 text-center text-sm text-text-muted">Сообщений пока нет — начните разговор.</p>
         )}
       </div>
 
@@ -397,12 +431,12 @@ function Bubble({ message, mine, showSender }: { message: ChatMessage; mine: boo
     <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
       <div
         className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[70%] ${
-          mine ? "rounded-br-sm bg-primary text-white dark:bg-[#3B4EDB]" : "rounded-bl-sm bg-surface-muted text-foreground"
+          mine
+            ? "rounded-br-sm bg-primary text-white dark:bg-[#3B4EDB]"
+            : "rounded-bl-sm bg-surface-muted text-foreground"
         }`}
       >
-        {showSender && (
-          <p className="mb-0.5 text-xs font-semibold text-primary">{message.senderName}</p>
-        )}
+        {showSender && <p className="mb-0.5 text-xs font-semibold text-primary">{message.senderName}</p>}
         {message.attachmentUrl &&
           (isImage ? (
             <a href={resolveFileUrl(message.attachmentUrl)} target="_blank" rel="noreferrer">

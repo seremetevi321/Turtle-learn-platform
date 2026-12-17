@@ -30,6 +30,32 @@ export function practicalBlocks(rows: Prisma.BankTaskCreateManyInput[]) {
 }
 
 const catalog = mathBank();
+// Методическая разбивка по способу решения внутри каждого номера.
+const advanced: Record<string, string[]> = {
+  OGE_MATH:
+    'route fraction negative radical quadratic tokens parabolas temperature flip sum legs chord rhombus midpoint rectangle'.split(
+      ' ',
+    ),
+  EGE_MATH_BASE:
+    'pack units average power test taxi pressure sets cells ladder water circle cone ratio rise log root rootOrder multiple15 salt points'.split(
+      ' ',
+    ),
+  EGE_MATH_PROFILE:
+    'incircle norm sphere interval total log trig motion brake travel intersection maximum'.split(
+      ' ',
+    ),
+};
+const prototypes = [
+  ...new Set(catalog.map((t) => t.prototype).filter((s): s is string => !!s)),
+];
+export function prototypesForLevel(code: string, level: 'basic' | 'advanced') {
+  return prototypes.filter((p) => {
+    const [exam, , kind] = p.split(':');
+    return (
+      code === exam && advanced[code].includes(kind) === (level === 'advanced')
+    );
+  });
+}
 export const blocks = practicalBlocks(catalog);
 
 @Injectable()

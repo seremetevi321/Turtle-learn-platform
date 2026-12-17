@@ -1,4 +1,6 @@
 "use client";
+import { Retry } from "@/components/feedback";
+import { useSearchParams } from "next/navigation";
 
 import Link from "next/link";
 import { apiError } from "@/lib/bank";
@@ -12,7 +14,12 @@ import { resolveFileUrl } from "@/lib/uploads";
 import type { Homework } from "@/lib/types";
 
 export default function StudentHomeworkPage() {
-  const { data: homework, isLoading } = useQuery({
+  const {
+    data: homework,
+    isLoading,
+    isError: failed,
+    refetch,
+  } = useQuery({
     queryKey: ["student-homework"],
     queryFn: homeworkApi.studentList,
   });
@@ -26,11 +33,14 @@ export default function StudentHomeworkPage() {
       <PageHeader title="Домашние задания" subtitle="Всё, что задали учителя, и что вы уже сдали." />
 
       <div className="px-6 md:px-10 pb-10 space-y-3">
+        {failed && <Retry retry={refetch} />}
         {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
         {sorted.map((hw) => (
-          <HomeworkRow key={hw.id} homework={hw} />
+          <div key={hw.id} id={"work-" + hw.id}>
+            <HomeworkRow homework={hw} />
+          </div>
         ))}
-        {sorted.length === 0 && !isLoading && (
+        {sorted.length === 0 && !failed && !isLoading && (
           <TurtleEmpty
             pose="sleep"
             title="Заданий пока нет"
@@ -46,7 +56,7 @@ function HomeworkRow({ homework }: { homework: Homework }) {
   const queryClient = useQueryClient();
   const [submissionText, setSubmissionText] = useState("");
   const [submissionFile, setSubmissionFile] = useState<{ url: string; name: string } | null>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(useSearchParams().get("focus") === homework.id);
 
   const submit = useMutation({
     mutationFn: () =>
@@ -101,9 +111,7 @@ function HomeworkRow({ homework }: { homework: Homework }) {
         </span>
       </div>
 
-      {homework.description && (
-        <p className="mt-2 text-sm text-foreground/70">{homework.description}</p>
-      )}
+      {homework.description && <p className="mt-2 text-sm text-foreground/70">{homework.description}</p>}
       {homework.attachments.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {homework.attachments.map((url) => (
@@ -126,7 +134,10 @@ function HomeworkRow({ homework }: { homework: Homework }) {
       )}
 
       {homework.training && (
-        <Link href={`/student/trainings/${homework.training.id}`} className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark">
+        <Link
+          href={`/student/trainings/${homework.training.id}`}
+          className="mt-3 inline-flex rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark"
+        >
           {homework.status === "CHECKED" ? "Посмотреть разбор" : "Решать на сайте"}
         </Link>
       )}
@@ -165,18 +176,21 @@ function HomeworkRow({ homework }: { homework: Homework }) {
               >
                 Отправить
               </button>
-              {submit.isError && <p role="alert" className="text-sm text-danger">{apiError(submit.error, "Не удалось отправить ответ")}</p>}
+              {submit.isError && (
+                <p role="alert" className="text-sm text-danger">
+                  {apiError(submit.error, "Не удалось отправить ответ")}
+                </p>
+              )}
             </form>
           )}
         </div>
       )}
 
-      {(homework.status === "SUBMITTED" || homework.status === "CHECKED") &&
-        homework.submissionText && (
-          <p className="mt-3 text-sm text-foreground/70 rounded-xl bg-surface-muted p-3">
-            Ваш ответ: {homework.submissionText}
-          </p>
-        )}
+      {(homework.status === "SUBMITTED" || homework.status === "CHECKED") && homework.submissionText && (
+        <p className="mt-3 text-sm text-foreground/70 rounded-xl bg-surface-muted p-3">
+          Ваш ответ: {homework.submissionText}
+        </p>
+      )}
 
       {homework.status === "CHECKED" && (
         <div className="mt-2 text-sm rounded-xl bg-mint/10 p-3">

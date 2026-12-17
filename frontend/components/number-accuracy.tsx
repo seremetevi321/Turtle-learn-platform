@@ -43,6 +43,20 @@ export function NumberAccuracy({
           </span>
         );
       })}
+      <details className="basis-full mt-2 text-sm">
+        <summary className="cursor-pointer py-2 font-semibold text-primary">По темам и номерам</summary>
+        {exam.numbers.map((n) => {
+          const s = byNumber.get(n.number);
+          return (
+            <div key={n.number} className="flex justify-between gap-3 border-b border-border-subtle py-2">
+              <span>
+                №{n.number} · {n.topic}
+              </span>
+              <b className="shrink-0">{s?.total ? `${s.correct} из ${s.total}` : "Нет попыток"}</b>
+            </div>
+          );
+        })}
+      </details>
     </div>
   );
 }

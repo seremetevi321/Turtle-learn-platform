@@ -62,3 +62,31 @@ test("Ссылки, меню, переходы и уведомления вед�
   assert.ok(checked > 0);
   assert.deepEqual(missing, []);
 });
+
+test("Основные разделы и быстрое создание доступны из меню кабинетов", () => {
+  function menu(role) {
+    const file = join(root, "app", role, "layout.tsx");
+    const tree = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const entries = tree.statements
+      .filter(ts.isVariableStatement)
+      .flatMap((statement) => [...statement.declarationList.declarations])
+      .find((declaration) => declaration.name.getText() === "navItems")?.initializer;
+    assert.ok(entries && ts.isArrayLiteralExpression(entries));
+    const field = (item, key) =>
+      item?.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText() === key)?.initializer;
+    return new Map(
+      entries.elements.map((item) => [field(item, "href")?.text, field(field(item, "create"), "href")?.text]),
+    );
+  }
+  const teacher = menu("teacher");
+  for (const section of ["homework", "special-work", "trainings", "schedule", "videos"]) {
+    assert.equal(teacher.get("/teacher/" + section), "/teacher/" + section + "/new");
+  }
+  assert.equal(teacher.get("/teacher/students"), "/teacher/students/invite");
+  for (const section of ["boards", "review", "bank"]) assert.ok(teacher.has("/teacher/" + section), section);
+
+  const admin = menu("admin");
+  for (const section of ["requests", "finance", "finance/payments", "finance/payouts", "finance/history"]) {
+    assert.ok(admin.has("/admin/" + section), section);
+  }
+});

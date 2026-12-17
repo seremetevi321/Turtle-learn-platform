@@ -6,7 +6,7 @@ import { Tools, RouteContent } from "./cabinet-tools";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu, Moon, Sun, X, type LucideIcon } from "lucide-react";
+import { Plus, LogOut, Menu, Moon, Sun, X, type LucideIcon } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { useAuthStore } from "@/lib/store";
@@ -25,6 +25,8 @@ export interface NavItem {
   label: string;
   /** Короткая подпись для нижней панели на телефоне */
   short?: string;
+  section?: string;
+  create?: { href: string; label: string };
   icon: LucideIcon;
 }
 
@@ -72,14 +74,17 @@ export function CabinetShell({
 
   const root = "/" + navItems[0].href.split("/")[1];
   const switcher = navItems.find((i) => !i.href.startsWith(root));
-  const sections = [
-    { label: "Задания", pages: ["homework", "trainings", "special-work", "bank"] },
-    { label: "Библиотека", pages: ["library", "videos", "boards"] },
-    { label: "Прогресс", pages: ["goals", "achievements"] },
-  ].map((section) => ({
-    ...section,
-    tabs: section.pages.flatMap((p) => navItems.filter((i) => i.href === root + "/" + p)),
-  }));
+  const staff = root !== "/student";
+  const sections = staff
+    ? []
+    : [
+        { label: "Задания", pages: ["homework", "trainings", "special-work", "bank"] },
+        { label: "Библиотека", pages: ["library", "videos", "boards"] },
+        { label: "Прогресс", pages: ["goals", "achievements"] },
+      ].map((section) => ({
+        ...section,
+        tabs: section.pages.flatMap((p) => navItems.filter((i) => i.href === root + "/" + p)),
+      }));
   const current = sections.find((g) => g.tabs.some((i) => i.href === activeHref));
   const selected = current?.tabs[0]?.href ?? activeHref;
   const primary = navItems
@@ -98,37 +103,78 @@ export function CabinetShell({
   return (
     <div className="flex-1 flex flex-col md:flex-row">
       {/* Чернильная панель: инструмент визуально отделён от рабочего поля */}
-      <aside className="ink-panel sticky top-0 h-dvh overflow-y-auto hidden md:flex md:w-[224px] lg:w-[264px] shrink-0 flex-col">
+      <aside
+        className="ink-panel sticky top-0 h-dvh overflow-y-auto hidden md:flex md:w-[224px] lg:w-[264px] shrink-0 flex-col"
+        data-staff={staff || undefined}
+      >
         <Link href="/" className="flex items-center px-5 pt-6 pb-1">
-          <Logo height={56} onDark />
+          <Logo height={staff ? 38 : 56} onDark />
         </Link>
 
-        <p className="px-6 pt-5 pb-2 text-xs font-semibold text-white/40">{roleLabel}</p>
+        {staff ? (
+          <span className="sr-only">{roleLabel}</span>
+        ) : (
+          <p className="px-6 pt-5 pb-2 text-xs font-semibold text-white/40">{roleLabel}</p>
+        )}
 
-        <nav className="flex-1 px-3 space-y-0.5">
-          {primary.map((item) => {
-            const active = item.href === selected;
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors ${
-                  active
-                    ? "bg-white/10 font-semibold text-white"
-                    : "text-white/65 hover:bg-white/[0.06] hover:text-white"
-                }`}
-              >
-                {/* Маркерная засечка у активного пункта вместо сплошной заливки */}
-                {active && (
-                  <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r bg-[var(--marker-yellow)]" />
-                )}
-                <Icon size={18} strokeWidth={2} />
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav aria-label={roleLabel} className="flex-1 px-3 space-y-0.5">
+          {staff ? (
+            primary.map((item) => (
+              <div key={item.href}>
+                {item.section && <p className="nav-section">{item.section}</p>}
+                <div
+                  className="staff-link"
+                  data-separate={item.href === "/teacher/finance"}
+                  data-current={selected === item.href}
+                >
+                  <Link
+                    href={item.href}
+                    aria-current={selected === item.href ? "page" : undefined}
+                    className="flex flex-1 items-center gap-2.5 min-w-0 px-3"
+                  >
+                    <item.icon size={17} className="shrink-0" />
+                    <span>{item.label}</span>
+                  </Link>
+                  {item.create && (
+                    <Link
+                      className="nav-create"
+                      href={item.create.href}
+                      title={item.create.label}
+                      aria-label={item.create.label}
+                    >
+                      <Plus size={16} />
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ))
+          ) : (
+            <>
+              {primary.map((item) => {
+                const active = item.href === selected;
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors ${
+                      active
+                        ? "bg-white/10 font-semibold text-white"
+                        : "text-white/65 hover:bg-white/[0.06] hover:text-white"
+                    }`}
+                  >
+                    {/* Маркерная засечка у активного пункта вместо сплошной заливки */}
+                    {active && (
+                      <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r bg-[var(--marker-yellow)]" />
+                    )}
+                    <Icon size={18} strokeWidth={2} />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </>
+          )}
         </nav>
 
         {user && (
@@ -260,6 +306,33 @@ export function CabinetShell({
               <X size={18} />
             </button>
           </div>
+          {root === "/teacher" && (
+            <div className="grid grid-cols-2 gap-2 mb-4">
+              {primary
+                .flatMap((i) =>
+                  i.create &&
+                  [
+                    "/teacher/homework",
+                    "/teacher/special-work",
+                    "/teacher/schedule",
+                    "/teacher/trainings",
+                  ].includes(i.href)
+                    ? [i.create]
+                    : [],
+                )
+                .map((action) => (
+                  <Link
+                    className="inline-flex items-center gap-1 justify-center bg-white/10 text-[var(--marker-yellow)] font-semibold rounded-xl py-3 text-sm"
+                    href={action.href}
+                    key={action.href}
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <Plus size={16} />
+                    {action.label}
+                  </Link>
+                ))}
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
             {extras.map((item) => {
               const active = item.href === selected;

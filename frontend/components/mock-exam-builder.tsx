@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Globe, Lock, RefreshCw, Trash2 } from "lucide-react";
-import { ExamSelect, useExams } from "@/components/exam-select";
+import { ExamChoice, useExams } from "@/components/exam-select";
 import { MathText } from "@/components/math-text";
 import { TaskBody } from "@/components/task-body";
 import {
@@ -33,44 +33,32 @@ function defaultTitle(examTitle: string) {
  * первой части, — его можно поправить, сохранить (для себя или для коллег)
  * и выдать сразу нескольким ученикам.
  */
-export function MockExamBuilder({ students }: { students: TeacherStudentLink[] }) {
-  const [tab, setTab] = useState<"build" | "ready">("build");
-  const { data: variants } = useQuery({
+export function MockExamBuilder({
+  students,
+  ready,
+  onSaved,
+}: {
+  students: TeacherStudentLink[];
+  ready: boolean;
+  onSaved: () => void;
+}) {
+  const variants = useQuery({
     queryKey: ["mock-variants"],
     queryFn: () => mockApi.variants(),
+    enabled: ready,
   });
-
   return (
-    <section className="sheet space-y-5 p-5">
-      <div className="flex gap-1 rounded-xl bg-surface-muted p-1 sm:w-fit" role="tablist">
-        {(
-          [
-            { id: "build", label: "Собрать новый" },
-            {
-              id: "ready",
-              label: `Готовые варианты${variants?.length ? ` (${variants.length})` : ""}`,
-            },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors sm:flex-none ${
-              tab === t.id ? "bg-surface text-primary shadow-sm" : "text-text-muted hover:text-foreground"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "build" ? (
-        <BuildVariant students={students} onSaved={() => setTab("ready")} />
+    <section className="sheet space-y-4 p-4 sm:p-5">
+      {!ready ? (
+        <BuildVariant students={students} onSaved={onSaved} />
+      ) : variants.isError ? (
+        <button className="tool-button" type="button" onClick={() => variants.refetch()}>
+          Не удалось загрузить. Повторить
+        </button>
+      ) : variants.isLoading ? (
+        <p>Загружаем варианты…</p>
       ) : (
-        <ReadyVariants students={students} variants={variants ?? []} />
+        <ReadyVariants students={students} variants={variants.data ?? []} />
       )}
     </section>
   );
@@ -145,49 +133,66 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
   return (
     <div className="space-y-4">
       <fieldset disabled={busy} className="min-w-0 space-y-3">
-        {exams && (
-          <ExamSelect
-            exams={exams}
-            value={examCode}
-            onChange={(code) => {
-              setExamCode(code);
-              setScope(code.endsWith("_INF") ? "all" : "builtin");
-              setTasks(null);
-              setTitle("");
-            }}
-          />
-        )}
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            aria-label="Источник пробника"
-            value={scope}
-            onChange={(e) => {
-              setScope(e.target.value as BankScope);
-              setTasks(null);
-            }}
-            className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-          >
-            {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
-            <option value="all">Весь банк</option>
-            <option value="base">Базовый банк</option>
-            <option value="own">Только мои</option>
-          </select>
-          <select
-            value={forLink}
-            onChange={(e) => {
-              setForLink(e.target.value);
-              setTasks(null);
-            }}
-            className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-            aria-label="С учётом ученика"
-          >
-            <option value="">Без учёта ученика</option>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                Не повторять для: {s.student?.fullName}
-              </option>
-            ))}
-          </select>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm font-semibold">
+            Ученик{" "}
+            <select
+              value={forLink}
+              onChange={(e) => {
+                setForLink(e.target.value);
+                setTasks(null);
+              }}
+              className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
+              aria-label="Ученик"
+            >
+              <option value="">Выбрать позже</option>
+              {students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.student?.fullName}
+                </option>
+              ))}
+            </select>
+          </label>
+          {exams && (
+            <ExamChoice
+              exams={exams}
+              value={examCode}
+              onChange={(code) => {
+                setExamCode(code);
+                setScope(code.endsWith("_INF") ? "all" : "builtin");
+                setTasks(null);
+                setTitle("");
+              }}
+            />
+          )}
+        </div>
+        <p className="text-sm text-text-muted">
+          {forLink
+            ? "Учтём, какие задания ученик уже решал."
+            : "Можно сохранить вариант или выдать его группе."}
+        </p>
+        <details className="disclosure">
+          <summary>Источник, сложность и число вариантов</summary>
+          <div className="flex flex-wrap gap-3 items-end py-2">
+            {" "}
+            <select
+              aria-label="Источник пробника"
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value as BankScope);
+                setTasks(null);
+              }}
+              className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
+            >
+              {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
+              <option value="all">Весь банк</option>
+              <option value="base">Базовый банк</option>
+              <option value="own">Только мои</option>
+            </select>
+            {variants.controls}
+          </div>
+        </details>
+        <div className="flex items-center flex-wrap gap-2">
           <button
             type="button"
             onClick={() => pick.mutate()}
@@ -210,7 +215,6 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
           )}
         </div>
 
-        {variants.controls}
         {examCode === "OGE_MATH" && scope === "builtin" && (
           <p className="text-sm text-text-muted">У заданий №1–5 общее условие. Заменить их можно вместе.</p>
         )}
@@ -230,35 +234,40 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
               В банке нет заданий: {missing.map((n) => `№${n}`).join(", ")}. Вариант собран без них.
             </p>
           )}
-          <VariantTasks tasks={tasks} onReplace={(t) => replace.mutate(t)} replacing={busy} />
+          <details className="disclosure">
+            <summary>Посмотреть и заменить задания · {tasks.length}</summary>
+            <VariantTasks tasks={tasks} onReplace={(t) => replace.mutate(t)} replacing={busy} />
+          </details>
 
-          <div className="grid gap-3 border-t border-border-subtle pt-4 sm:grid-cols-[1fr_auto] sm:items-center">
-            <input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              maxLength={200}
-              placeholder="Название пробника"
-              className={inputClass}
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
-                Открыть коллегам
-              </label>
-              <button
-                type="button"
-                onClick={() => save.mutate()}
-                disabled={!title.trim() || busy || tasks.length === 0}
-                className="rounded-xl border border-border-subtle px-4 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary disabled:opacity-60"
-              >
-                {save.isPending ? "Сохраняем…" : "Сохранить вариант"}
-              </button>
+          <details className="disclosure">
+            <summary>Переименовать или сохранить в готовые варианты</summary>
+            <div className="grid gap-3 pt-4 sm:grid-cols-[1fr_auto] sm:items-center">
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                maxLength={200}
+                placeholder="Название пробника"
+                className={inputClass}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
+                  Открыть коллегам
+                </label>
+                <button
+                  type="button"
+                  onClick={() => save.mutate()}
+                  disabled={!title.trim() || busy || tasks.length === 0}
+                  className="rounded-xl border border-border-subtle px-4 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary disabled:opacity-60"
+                >
+                  {save.isPending ? "Сохраняем…" : "Сохранить вариант"}
+                </button>
+              </div>
             </div>
-          </div>
-          {save.isError && (
-            <p className="text-sm text-danger">{apiError(save.error, "Не удалось сохранить")}</p>
-          )}
-
+            {save.isError && (
+              <p className="text-sm text-danger">{apiError(save.error, "Не удалось сохранить")}</p>
+            )}
+          </details>
           <AssignPanel
             key={tasks.map((t) => t.id).join(",")}
             students={students}
@@ -364,8 +373,11 @@ function AssignPanel({
   disabled?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(defaultLink ? [defaultLink] : []));
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(defaultLink && students.some((s) => s.id === defaultLink) ? [defaultLink] : []),
+  );
   const [dueAt, setDueAt] = useState("");
+  const [filter, setFilter] = useState("");
   const [done, setDone] = useState<number | null>(null);
 
   const assign = useMutation({
@@ -397,58 +409,85 @@ function AssignPanel({
 
   return (
     <div className="space-y-3 rounded-xl bg-surface-muted p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">Кому выдать</p>
-        {students.length > 1 && (
-          <button
-            type="button"
-            onClick={() =>
-              setSelected(selected.size === students.length ? new Set() : new Set(students.map((s) => s.id)))
-            }
-            className="text-xs font-semibold text-primary hover:underline"
-          >
-            {selected.size === students.length ? "Снять всех" : "Выбрать всех"}
-          </button>
-        )}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {students.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => toggle(s.id)}
-            aria-pressed={selected.has(s.id)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors ${
-              selected.has(s.id)
-                ? "border-primary bg-primary text-white"
-                : "border-border-subtle bg-surface hover:border-primary/40"
-            }`}
-          >
-            {selected.has(s.id) && <Check size={13} />}
-            {s.student?.fullName}
-          </button>
-        ))}
-        {students.length === 0 && <span className="text-sm text-text-muted">Пока нет учеников</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="datetime-local"
-          value={dueAt}
-          onChange={(e) => setDueAt(e.target.value)}
-          aria-label="Срок сдачи"
-          className="rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm"
-        />
-        {DUE_PRESETS.map((preset) => (
-          <button
-            key={preset.label}
-            type="button"
-            onClick={() => setDueAt(toDateTimeInput(preset.get()))}
-            className="rounded-lg bg-surface px-3 py-1.5 text-xs font-medium text-text-muted hover:text-primary"
-          >
-            {preset.label}
-          </button>
-        ))}
-      </div>
+      <details className="disclosure" open={!defaultLink || !students.some((s) => s.id === defaultLink)}>
+        <summary>
+          {selected.size === 1
+            ? "Получатель · " + students.find((s) => selected.has(s.id))?.student?.fullName
+            : selected.size
+              ? "Выбрано учеников · " + selected.size
+              : "Выбрать учеников"}
+        </summary>
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+          {students.length > 6 && (
+            <input
+              aria-label="Найти ученика"
+              type="search"
+              className="p-2 rounded-xl bg-surface"
+              placeholder="Имя ученика"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )}
+          {students.length > 1 && !filter && (
+            <button
+              type="button"
+              onClick={() =>
+                setSelected(
+                  selected.size === students.length ? new Set() : new Set(students.map((s) => s.id)),
+                )
+              }
+              className="text-xs font-semibold text-primary hover:underline"
+            >
+              {selected.size === students.length ? "Снять всех" : "Выбрать всех"}
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto">
+          {students
+            .filter((s) => !filter || s.student?.fullName.toLowerCase().includes(filter.trim().toLowerCase()))
+            .map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => toggle(s.id)}
+                aria-pressed={selected.has(s.id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                  selected.has(s.id)
+                    ? "border-primary bg-primary text-white"
+                    : "border-border-subtle bg-surface hover:border-primary/40"
+                }`}
+              >
+                {selected.has(s.id) && <Check size={13} />}
+                {s.student?.fullName}
+              </button>
+            ))}
+          {students.length === 0 && <span className="text-sm text-text-muted">Пока нет учеников</span>}
+        </div>
+      </details>
+      <details className="disclosure">
+        <summary>
+          {dueAt ? "Сдать до " + new Date(dueAt).toLocaleString("ru-RU") : "Указать срок сдачи"}
+        </summary>
+        <div className="flex flex-wrap items-center gap-2 py-2">
+          <input
+            type="datetime-local"
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
+            aria-label="Срок сдачи"
+            className="rounded-xl border border-border-subtle bg-surface px-3 py-2 text-sm"
+          />
+          {DUE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => setDueAt(toDateTimeInput(preset.get()))}
+              className="rounded-lg bg-surface px-3 py-1.5 text-xs font-medium text-text-muted hover:text-primary"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </details>
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -463,8 +502,8 @@ function AssignPanel({
               : "Выдать пробник"}
         </button>
         {done !== null && (
-          <span className="text-sm text-mint">
-            Выдано: {done}. Пробник появится у ученика в «Спецработах».
+          <span role="status" className="text-sm text-mint">
+            Выдано: {done}. Пробник доступен в заданиях ученика.
           </span>
         )}
         {assign.isError && (

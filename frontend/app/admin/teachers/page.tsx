@@ -1,9 +1,9 @@
 "use client";
-import { Retry, Failure } from "@/components/feedback";
+import { Retry } from "@/components/feedback";
 
 import { useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { MonthSwitcher, TeacherStatusChip } from "@/components/admin-ui";
 import { adminApi, ago, monthKey, rub } from "@/lib/admin";
@@ -11,12 +11,11 @@ import type { TeacherStatus } from "@/lib/types";
 
 const TABS: { id: TeacherStatus; label: string }[] = [
   { id: "APPROVED", label: "Работают" },
-  { id: "PENDING", label: "Ждут подтверждения" },
+
   { id: "DISMISSED", label: "Уволены" },
 ];
 
 export default function AdminTeachersPage() {
-  const queryClient = useQueryClient();
   const [cursor, setCursor] = useState(new Date());
   const [tab, setTab] = useState<TeacherStatus>("APPROVED");
   const month = monthKey(cursor);
@@ -29,14 +28,6 @@ export default function AdminTeachersPage() {
     queryKey: ["admin-teachers", month],
     queryFn: () => adminApi.teachers(month),
   });
-  const approve = useMutation({
-    mutationFn: (id: string) => adminApi.approve(id),
-    onSuccess: () => {
-      for (const key of ["admin-teachers", "admin-overview", "admin-search"])
-        void queryClient.invalidateQueries({ queryKey: [key] });
-    },
-  });
-
   const [q, setQ] = useState("");
   const shown = (teachers ?? []).filter(
     (t) =>
@@ -78,8 +69,13 @@ export default function AdminTeachersPage() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {!!count("PENDING") && (
+          <Link className="block text-primary text-sm" href="/admin/requests">
+            Новые заявки · {count("PENDING")} →
+          </Link>
+        )}
         {isError && <Retry retry={refetch} />}
-        <Failure error={approve.error} />
+
         {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
 
         <div className="sheet overflow-x-auto">
@@ -138,17 +134,7 @@ export default function AdminTeachersPage() {
                     {rub(t.accrued)}
                   </td>
                   <td data-label="Вы должны" className="px-4 py-3 text-right font-semibold tabular-nums">
-                    {t.status === "PENDING" ? (
-                      <button
-                        onClick={() => approve.mutate(t.id)}
-                        disabled={approve.isPending}
-                        className="rounded-xl bg-[var(--pen-green)] px-3 py-1.5 text-xs font-semibold text-white"
-                      >
-                        Подтвердить
-                      </button>
-                    ) : (
-                      rub(t.owed)
-                    )}
+                    {rub(t.owed)}
                   </td>
                 </tr>
               ))}

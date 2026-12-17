@@ -30,7 +30,7 @@ export function StudentBrief({ link }: { link: TeacherStudentLink }) {
   return (
     <section className="sheet mx-4 mb-5 p-4 md:mx-10 md:p-5 space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
-        <Link href={"/teacher/schedule" + suffix} className="tile p-4 bg-surface-muted">
+        <Link href="/teacher/schedule" className="tile p-4 bg-surface-muted">
           <p className="text-sm text-text-muted">Ближайшее занятие</p>
           <strong>
             {next
@@ -71,15 +71,15 @@ export function StudentBrief({ link }: { link: TeacherStudentLink }) {
       </div>
       {link.status === "ACTIVE" && (
         <div className="flex flex-wrap gap-2">
-          <Link className="quick-action" href={"/teacher/homework" + suffix + "&bank=1"}>
+          <Link className="quick-action" href={"/teacher/homework/new" + suffix}>
             <BookOpen size={16} />
             Дать задание
           </Link>
-          <Link className="tool-button" href={"/teacher/special-work" + suffix + "&bank=1"}>
+          <Link className="tool-button" href={"/teacher/special-work/new" + suffix}>
             <GraduationCap size={16} />
             Пробник
           </Link>
-          <Link className="tool-button" href={"/teacher/schedule" + suffix}>
+          <Link className="tool-button" href={"/teacher/schedule/new" + suffix}>
             <CalendarPlus size={16} />
             Назначить урок
           </Link>
@@ -93,10 +93,10 @@ export function StudentBrief({ link }: { link: TeacherStudentLink }) {
             <Presentation size={16} />
             Тетрадь
           </Link>
-          <a className="tool-button" href="#boards">
+          <Link className="tool-button" href={`/teacher/boards?link=${link.id}`}>
             <Presentation size={16} />
-            Доски
-          </a>
+            Все доски
+          </Link>
         </div>
       )}
       <details>

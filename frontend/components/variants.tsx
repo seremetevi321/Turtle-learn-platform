@@ -260,8 +260,8 @@ export function PlanTemplates({
   }
   const current = Object.fromEntries(Object.entries(plan).filter(([, v]) => v > 0));
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer font-semibold py-2">Мои шаблоны · {list.length}</summary>
+    <details className="disclosure text-sm">
+      <summary>Мои шаблоны · {list.length}</summary>
       <p className="text-text-muted">
         На этом устройстве сохраняются только номера и количество задач. До 8 шаблонов на источник и экзамен.
       </p>

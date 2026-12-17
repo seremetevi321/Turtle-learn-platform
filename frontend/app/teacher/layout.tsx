@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ClipboardCheck,
   Presentation,
   LayoutDashboard,
   Users,
@@ -24,21 +25,50 @@ import { PendingApproval } from "@/components/pending-approval";
 
 const navItems: NavItem[] = [
   { href: "/teacher/dashboard", label: "Главная", icon: LayoutDashboard },
-  { href: "/teacher/students", label: "Ученики", icon: Users },
-  { href: "/teacher/schedule", label: "Расписание", short: "Календарь", icon: Calendar },
-  { href: "/teacher/homework", label: "Домашние задания", short: "Домашки", icon: BookOpen },
+  {
+    href: "/teacher/schedule",
+    label: "Расписание",
+    short: "Календарь",
+    icon: Calendar,
+    create: { href: "/teacher/schedule/new", label: "Назначить урок" },
+  },
+  { href: "/teacher/boards", label: "Доски", icon: Presentation },
+  {
+    href: "/teacher/students",
+    label: "Ученики",
+    icon: Users,
+    create: { href: "/teacher/students/invite", label: "Пригласить ученика" },
+  },
+  { href: "/teacher/chats", label: "Сообщения", short: "Чаты", icon: MessageCircle },
+  {
+    href: "/teacher/homework",
+    label: "Домашние задания",
+    short: "Домашки",
+    icon: BookOpen,
+    section: "Работы",
+    create: { href: "/teacher/homework/new", label: "Выдать ДЗ" },
+  },
   {
     href: "/teacher/special-work",
-    label: "Пробники и спецработы",
-    short: "Пробники и работы",
+    label: "Пробники",
     icon: GraduationCap,
+    create: { href: "/teacher/special-work/new", label: "Выдать пробник" },
   },
-  { href: "/teacher/trainings", label: "Тренировки", icon: ListChecks },
-  { href: "/teacher/bank", label: "Банк заданий", icon: Library },
-  { href: "/teacher/chats", label: "Сообщения", short: "Чаты", icon: MessageCircle },
-  { href: "/teacher/boards", label: "Доски", icon: Presentation },
+  {
+    href: "/teacher/trainings",
+    label: "Тренировки",
+    icon: ListChecks,
+    create: { href: "/teacher/trainings/new", label: "Дать тренировку" },
+  },
+  { href: "/teacher/review", label: "На проверку", icon: ClipboardCheck },
+  { href: "/teacher/bank", label: "Банк заданий", icon: Library, section: "Ресурсы" },
   { href: "/teacher/library", label: "Материалы", icon: FolderOpen },
-  { href: "/teacher/videos", label: "Видео-разборы", icon: Video },
+  {
+    href: "/teacher/videos",
+    label: "Видеоразборы",
+    icon: Video,
+    create: { href: "/teacher/videos/new", label: "Добавить видео" },
+  },
   { href: "/teacher/finance", label: "Финансы", icon: Wallet },
   { href: "/teacher/profile", label: "Профиль", icon: User },
 ];

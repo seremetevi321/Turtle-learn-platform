@@ -4,6 +4,10 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  UserPlus,
+  ArrowDownLeft,
+  ArrowUpRight,
+  History,
   BadgeAlert,
   Gauge,
   GraduationCap,
@@ -18,11 +22,15 @@ import { useMeQuery } from "@/lib/use-me";
 
 const navItems: NavItem[] = [
   { href: "/admin", label: "Сводка", icon: Gauge },
+  { href: "/admin/requests", label: "Заявки", icon: UserPlus },
   { href: "/admin/teachers", label: "Репетиторы", icon: Users },
   { href: "/admin/students", label: "Ученики", icon: GraduationCap },
-  { href: "/admin/finance", label: "Финансы", icon: Wallet },
+  { href: "/admin/finance", label: "Отчёт за месяц", icon: Wallet, section: "Финансы" },
+  { href: "/admin/finance/payments", label: "Оплаты учеников", icon: ArrowDownLeft },
+  { href: "/admin/finance/payouts", label: "Выплаты", icon: ArrowUpRight },
+  { href: "/admin/finance/history", label: "История операций", icon: History },
+  { href: "/admin/signals", label: "Требуют внимания", icon: BadgeAlert, section: "Контроль" },
   { href: "/admin/chats", label: "Переписка", icon: MessagesSquare },
-  { href: "/admin/signals", label: "Сигналы", icon: BadgeAlert },
   { href: "/admin/showcase", label: "Витрина", icon: LayoutTemplate },
 ];
 

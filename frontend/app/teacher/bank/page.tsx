@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { ExamSelect, NumberCell, useExams } from "@/components/exam-select";
+import { ExamChoice, useExams } from "@/components/exam-select";
 import { MathText } from "@/components/math-text";
 import { TaskBody } from "@/components/task-body";
 import {
@@ -71,6 +71,7 @@ export default function TeacherBankPage() {
     queryFn: () => bankApi.counts(examCode),
   });
   const { data: list, isLoading } = useQuery({
+    enabled: panel === "none" && !editing,
     queryKey: ["bank-list", examCode, number, scope, query, page],
     queryFn: () =>
       bankApi.list({
@@ -99,11 +100,14 @@ export default function TeacherBankPage() {
     <div>
       <PageHeader
         title="Банк заданий"
-        subtitle="Задания с кратким ответом — из них собираются тренировки с автопроверкой. Базовый банк общий, ваши задания видите только вы."
+        subtitle="Здесь можно найти задачу или добавить свою."
         action={
           <div className="flex gap-2">
             <button
-              onClick={() => setPanel(panel === "import" ? "none" : "import")}
+              onClick={() => {
+                setEditing(null);
+                setPanel(panel === "import" ? "none" : "import");
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle px-4 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary transition-colors"
             >
               <FileSpreadsheet size={16} /> Импорт из Excel
@@ -152,139 +156,152 @@ export default function TeacherBankPage() {
           />
         )}
 
-        <section className="sheet space-y-4 p-5">
-          {exams && (
-            <ExamSelect
-              exams={exams}
-              value={examCode}
-              onChange={(code) => {
-                setExamCode(code);
-                if (code.endsWith("_INF") && scope === "builtin") setScope("all");
-                setNumber(null);
-                setPage(0);
-              }}
-            />
-          )}
-
-          {exam && (
-            <div className="flex flex-wrap gap-1.5">
-              <NumberCell number={0} label="Все" active={number === null} onClick={() => {setNumber(null);setPage(0);}}>
-                <span className="text-[11px] tabular-nums text-text-muted">
-                  {counts?.reduce((sum, c) => sum + taskCount(c, scope), 0) ?? 0}
-                </span>
-              </NumberCell>
-              {exam.numbers.map((n) => {
-                const c = countFor(n.number);
-                const total = taskCount(c,scope);
-                return (
-                  <NumberCell
-                    key={n.number}
-                    number={n.number}
-                    active={number === n.number}
-                    title={n.topic}
-                    onClick={() => {
-                      setNumber(n.number);
+        {panel === "none" && !editing && (
+          <>
+            <section className="sheet space-y-4 p-5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {exams && (
+                  <ExamChoice
+                    exams={exams}
+                    value={examCode}
+                    onChange={(code) => {
+                      setExamCode(code);
+                      if (code.endsWith("_INF") && scope === "builtin") setScope("all");
+                      setNumber(null);
                       setPage(0);
                     }}
-                  >
-                    <span className={`text-[11px] tabular-nums ${total ? "text-text-muted" : "text-danger"}`}>
-                      {total}
-                      {scope === "all" && c?.own ? <span className="text-primary"> · {c.own} мои</span> : null}
-                    </span>
-                  </NumberCell>
-                );
-              })}
-            </div>
-          )}
+                  />
+                )}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap gap-1 rounded-xl bg-surface-muted p-1" role="group" aria-label="Какие задания">
-              {SCOPES.filter(s => s.value !== "builtin" || exam?.subject === "Математика").map((s) => (
-                <button
-                  key={s.value}
-                  type="button"
-                  aria-pressed={scope === s.value}
-                  onClick={() => {
-                    setScope(s.value);
-                    setPage(0);
-                  }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    scope === s.value ? "bg-surface text-primary shadow-sm" : "text-text-muted hover:text-foreground"
-                  }`}
+                {exam && (
+                  <label className="grid gap-2 font-semibold text-sm">
+                    Номер и тема
+                    <select
+                      aria-label="Номер и тема"
+                      className={inputClass}
+                      value={number ?? ""}
+                      onChange={(e) => {
+                        setNumber(e.target.value ? Number(e.target.value) : null);
+                        setPage(0);
+                      }}
+                    >
+                      <option value="">
+                        Все номера · {counts?.reduce((sum, c) => sum + taskCount(c, scope), 0) ?? 0}
+                      </option>
+                      {exam.numbers.map((n) => {
+                        const c = countFor(n.number);
+                        return (
+                          <option value={n.number} key={n.number}>
+                            №{n.number} · {n.topic ?? "Задание"} · {taskCount(c, scope)}
+                            {scope === "all" && c?.own ? " · мои " + c.own : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <div
+                  className="flex flex-wrap gap-1 rounded-xl bg-surface-muted p-1"
+                  role="group"
+                  aria-label="Какие задания"
                 >
-                  {s.label}
-                </button>
+                  {SCOPES.filter((s) => s.value !== "builtin" || exam?.subject === "Математика").map((s) => (
+                    <button
+                      key={s.value}
+                      type="button"
+                      aria-pressed={scope === s.value}
+                      onClick={() => {
+                        setScope(s.value);
+                        setPage(0);
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        scope === s.value
+                          ? "bg-surface text-primary shadow-sm"
+                          : "text-text-muted hover:text-foreground"
+                      }`}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+                <label className="relative min-w-0 w-full lg:flex-1">
+                  <Search
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
+                  />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Поиск по условию, теме, источнику"
+                    className={`${inputClass} pl-9`}
+                  />
+                </label>
+              </div>
+            </section>
+
+            <p className="text-sm text-text-muted">
+              {list ? `Найдено заданий: ${list.total}` : " "}
+              {number !== null && exam?.numbers.find((n) => n.number === number)?.topic
+                ? `. №${number} — ${exam.numbers.find((n) => n.number === number)?.topic}`
+                : ""}
+            </p>
+
+            {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
+
+            <div className="space-y-4">
+              {list?.items.map((task) => (
+                <BankTaskCard
+                  key={task.id}
+                  task={task}
+                  canEdit={task.own || (!!me?.isBankAdmin && task.ownerTeacherId === null)}
+                  onEdit={() => {
+                    setPanel("none");
+                    setEditing(task);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  onDelete={() => {
+                    if (
+                      window.confirm("Удалить задание из банка? В уже выданных тренировках оно останется.")
+                    ) {
+                      remove.mutate(task.id);
+                    }
+                  }}
+                />
               ))}
             </div>
-            <label className="relative min-w-[14rem] flex-1">
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Поиск по условию, теме, источнику"
-                className={`${inputClass} pl-9`}
-              />
-            </label>
-          </div>
-        </section>
 
-        <p className="text-sm text-text-muted">
-          {list ? `Найдено заданий: ${list.total}` : " "}
-          {number !== null && exam?.numbers.find((n) => n.number === number)?.topic
-            ? `. №${number} — ${exam.numbers.find((n) => n.number === number)?.topic}`
-            : ""}
-        </p>
+            {list && list.total === 0 && !isLoading && (
+              <div className="sheet p-8 text-center text-sm text-text-muted">
+                {query
+                  ? "По этому запросу ничего нет."
+                  : "Здесь пока пусто. Добавьте задание вручную или загрузите таблицу из Excel."}
+              </div>
+            )}
 
-        {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
-
-        <div className="space-y-4">
-          {list?.items.map((task) => (
-            <BankTaskCard
-              key={task.id}
-              task={task}
-              canEdit={task.own || (!!me?.isBankAdmin && task.ownerTeacherId === null)}
-              onEdit={() => {
-                setPanel("none");
-                setEditing(task);
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-              onDelete={() => {
-                if (window.confirm("Удалить задание из банка? В уже выданных тренировках оно останется.")) {
-                  remove.mutate(task.id);
-                }
-              }}
-            />
-          ))}
-        </div>
-
-        {list && list.total === 0 && !isLoading && (
-          <div className="sheet p-8 text-center text-sm text-text-muted">
-            {query
-              ? "По этому запросу ничего нет."
-              : "Здесь пока пусто. Добавьте задание вручную или загрузите таблицу из Excel."}
-          </div>
-        )}
-
-        {pages > 1 && (
-          <div className="flex items-center justify-center gap-3 text-sm">
-            <button
-              disabled={page === 0}
-              onClick={() => setPage(page - 1)}
-              className="rounded-lg px-3 py-1.5 font-semibold text-primary disabled:opacity-40"
-            >
-              Назад
-            </button>
-            <span className="tabular-nums text-text-muted">
-              {page + 1} из {pages}
-            </span>
-            <button
-              disabled={page + 1 >= pages}
-              onClick={() => setPage(page + 1)}
-              className="rounded-lg px-3 py-1.5 font-semibold text-primary disabled:opacity-40"
-            >
-              Дальше
-            </button>
-          </div>
+            {pages > 1 && (
+              <div className="flex items-center justify-center gap-3 text-sm">
+                <button
+                  disabled={page === 0}
+                  onClick={() => setPage(page - 1)}
+                  className="rounded-lg px-3 py-1.5 font-semibold text-primary disabled:opacity-40"
+                >
+                  Назад
+                </button>
+                <span className="tabular-nums text-text-muted">
+                  {page + 1} из {pages}
+                </span>
+                <button
+                  disabled={page + 1 >= pages}
+                  onClick={() => setPage(page + 1)}
+                  className="rounded-lg px-3 py-1.5 font-semibold text-primary disabled:opacity-40"
+                >
+                  Дальше
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -341,7 +358,12 @@ function BankTaskCard({
       </header>
 
       <div className="mt-4">
-        <TaskBody diagram={task.diagram} condition={task.condition} images={task.images} attachments={task.attachments} />
+        <TaskBody
+          diagram={task.diagram}
+          condition={task.condition}
+          images={task.images}
+          attachments={task.attachments}
+        />
       </div>
 
       <footer className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border-subtle pt-3 text-sm">
@@ -456,7 +478,12 @@ function TaskEditor({
     >
       <div className="flex items-center justify-between">
         <h3 className="font-display font-semibold">{initial ? "Изменить задание" : "Новое задание"}</h3>
-        <button type="button" onClick={onClose} aria-label="Закрыть" className="text-text-muted hover:text-foreground">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Закрыть"
+          className="text-text-muted hover:text-foreground"
+        >
           <X size={18} />
         </button>
       </div>
@@ -505,7 +532,9 @@ function TaskEditor({
             value={condition}
             onChange={(e) => setCondition(e.target.value)}
             rows={7}
-            placeholder={"Найдите корень уравнения $\\log_2(x+3)=4$.\n\nФормулы — между знаками $, отдельной строкой — между $$."}
+            placeholder={
+              "Найдите корень уравнения $\\log_2(x+3)=4$.\n\nФормулы — между знаками $, отдельной строкой — между $$."
+            }
             className={`${inputClass} mt-1 font-mono text-[13px]`}
           />
         </label>
@@ -565,7 +594,10 @@ function TaskEditor({
       <div>
         <div className="flex flex-wrap items-center gap-2">
           {files.map((f) => (
-            <span key={f.url} className="inline-flex items-center gap-1.5 rounded-lg bg-surface-muted px-3 py-1.5 text-sm">
+            <span
+              key={f.url}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-surface-muted px-3 py-1.5 text-sm"
+            >
               <Paperclip size={13} /> {f.name}
               <button
                 type="button"
@@ -655,8 +687,8 @@ function TaskEditor({
             <input type="radio" checked={target === "own"} onChange={() => setTarget("own")} />В мой банк
           </label>
           <label className="inline-flex items-center gap-2">
-            <input type="radio" checked={target === "base"} onChange={() => setTarget("base")} />В базовый — увидят все
-            преподаватели
+            <input type="radio" checked={target === "base"} onChange={() => setTarget("base")} />В базовый —
+            увидят все преподаватели
           </label>
         </div>
       )}
@@ -705,20 +737,25 @@ function ImportPanel({
     <section className="sheet space-y-4 p-5">
       <div className="flex items-center justify-between">
         <h3 className="font-display font-semibold">Импорт из Excel</h3>
-        <button type="button" onClick={onClose} aria-label="Закрыть" className="text-text-muted hover:text-foreground">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Закрыть"
+          className="text-text-muted hover:text-foreground"
+        >
           <X size={18} />
         </button>
       </div>
       <div className="max-w-3xl space-y-1.5 text-sm text-text-muted">
         <p>
-          Первая строка — заголовки: <b className="text-foreground">Номер, Условие, Ответ</b>; по желанию — Экзамен, Тип
-          ответа, Тема, Решение, Источник, ID, Прототип, Картинка, Файл. Если столбца «Экзамен» нет, задания попадут в
-          экзамен, выбранный ниже. Картинки можно вставить прямо в ячейку строки или поверх
-          неё.
+          Первая строка — заголовки: <b className="text-foreground">Номер, Условие, Ответ</b>; по желанию —
+          Экзамен, Тип ответа, Тема, Решение, Источник, ID, Прототип, Картинка, Файл. Если столбца «Экзамен»
+          нет, задания попадут в экзамен, выбранный ниже. Картинки можно вставить прямо в ячейку строки или
+          поверх неё.
         </p>
         <p>
-          Файлы для информатики: положите таблицу и файлы в один zip-архив, а в столбце «Файл» напишите их имена.
-          Повторный импорт той же таблицы не создаёт дублей.
+          Файлы для информатики: положите таблицу и файлы в один zip-архив, а в столбце «Файл» напишите их
+          имена. Повторный импорт той же таблицы не создаёт дублей.
         </p>
         <a
           href="/bank-template.xlsx"
@@ -787,7 +824,9 @@ function ImportPanel({
         </button>
       </div>
 
-      {run.isError && <p className="text-sm text-danger">{apiError(run.error, "Не удалось прочитать файл")}</p>}
+      {run.isError && (
+        <p className="text-sm text-danger">{apiError(run.error, "Не удалось прочитать файл")}</p>
+      )}
 
       {report && (
         <div className="space-y-3">
@@ -840,7 +879,10 @@ function ImportPanel({
                 </thead>
                 <tbody>
                   {report.preview.slice(0, 15).map((p) => (
-                    <tr key={`${p.sheet}-${p.row}`} className={`border-t border-border-subtle ${p.duplicate ? "opacity-50" : ""}`}>
+                    <tr
+                      key={`${p.sheet}-${p.row}`}
+                      className={`border-t border-border-subtle ${p.duplicate ? "opacity-50" : ""}`}
+                    >
                       <td className="py-1.5 pr-3 tabular-nums">{p.row}</td>
                       <td className="py-1.5 pr-3 font-semibold">{p.number}</td>
                       <td className="max-w-md truncate py-1.5 pr-3">{p.condition || "—"}</td>

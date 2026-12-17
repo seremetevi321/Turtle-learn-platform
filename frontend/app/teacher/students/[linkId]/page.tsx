@@ -9,7 +9,7 @@ import { ArrowLeft, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { StudentBrief } from "@/components/student-brief";
 import { StudentStatsPanel } from "@/components/student-stats";
-import { BoardsPanel } from "@/components/boards-panel";
+
 import { Avatar } from "@/components/avatar";
 import { linksApi, slotsApi } from "@/lib/endpoints";
 import { WEEKDAY_LABELS, minutesToTime, timeToMinutes } from "@/lib/dates";
@@ -73,23 +73,25 @@ export default function StudentProfileForTeacher({ params }: { params: Promise<{
             </div>
           </div>
 
-          <section id="boards" className="sheet p-4">
-            <h2 className="px-3 pb-2 font-display font-semibold">Доски</h2>
-            <BoardsPanel linkId={linkId} canManage />
-          </section>
-          <RateCard pay={link?.teacherPayPerLesson} />
-          <NotesPanel linkId={linkId} />
-          {link && <ArchiveCard linkId={linkId} studentName={link.student?.fullName ?? "ученик"} />}
+          <div id="work-notes">
+            <NotesPanel linkId={linkId} />
+          </div>
+          <details className="disclosure sheet px-4">
+            <summary>Оплата и управление занятиями</summary>
+            <RateCard pay={link.teacherPayPerLesson} />
+            <ArchiveCard linkId={linkId} studentName={link.student?.fullName ?? "ученик"} />
+          </details>
         </div>
-
         <WeeklyScheduleCard linkId={linkId} />
       </div>
 
       {/* Успеваемость — отдельной полосой во всю ширину: по таблице тем
           преподаватель решает, что давать на следующем занятии */}
       <div className="px-6 pb-12 md:px-10">
-        <h2 className="mb-4 font-display text-xl font-extrabold">Успеваемость</h2>
-        <StudentStatsPanel linkId={linkId} />
+        <details className="disclosure sheet p-4">
+          <summary>Успеваемость и темы для повторения</summary>
+          <StudentStatsPanel linkId={linkId} />
+        </details>
       </div>
     </div>
   );

@@ -5,10 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, Minus, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Minus, Plus, RefreshCw, X } from "lucide-react";
 import { MathText } from "@/components/math-text";
 import { DUE_PRESETS, toDateTimeInput } from "@/lib/dates";
-import { ExamSelect, useExams } from "@/components/exam-select";
+import { ExamChoice, useExams } from "@/components/exam-select";
 import { TaskBody } from "@/components/task-body";
 import { NumberAccuracy } from "@/components/number-accuracy";
 import { linksApi } from "@/lib/endpoints";
@@ -21,7 +21,6 @@ import {
   trainingsApi,
   type BankScope,
   type BankTask,
-  type Training,
 } from "@/lib/bank";
 
 const plural = new Intl.PluralRules("ru");
@@ -57,12 +56,6 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
     queryFn: () => trainingsApi.teacherStats(linkId),
     enabled: !!linkId,
   });
-  const { data: trainings } = useQuery({
-    queryKey: ["teacher-trainings", linkId],
-    queryFn: () => trainingsApi.teacherList(linkId || undefined),
-    enabled: !homework,
-  });
-
   const planEntries = Object.entries(plan)
     .map(([number, count]) => ({ number: Number(number), count }))
     .filter((p) => p.count > 0)
@@ -96,6 +89,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
   };
 
   const pick = useMutation({
+    onMutate: () => create.reset(),
     mutationFn: () =>
       variants.generate({
         linkId,
@@ -149,8 +143,6 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
   const examStats = useMemo(() => (stats ?? []).filter((s) => s.examCode === examCode), [stats, examCode]);
   const totalInBank = counts?.reduce((s, c) => s + taskCount(c, scope), 0) ?? 0;
-  const visibleTrainings = (trainings ?? []).filter((t) => !linkId || t.linkId === linkId);
-
   const busy = pick.isPending || replace.isPending || create.isPending;
   const weakest = [...examStats]
     .filter((s) => s.correct < s.total && available(s.number))
@@ -168,35 +160,30 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
   return (
     <div className="min-w-0 space-y-6">
       <fieldset disabled={busy} className="sheet min-w-0 space-y-5 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-lg font-bold">
-            {homework ? "Домашняя работа из банка" : "Новая тренировка"}
-          </h2>
-          <Link href="/teacher/bank" className="text-sm font-semibold text-primary hover:underline">
-            Открыть банк ↗
-          </Link>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_1fr] sm:items-center">
-          <select
-            value={linkId}
-            onChange={(e) => {
-              setLinkId(e.target.value);
-              setPicked(null);
-            }}
-            className={inputClass}
-            aria-label="Ученик"
-          >
-            <option value="">Выберите ученика</option>
-            {students
-              ?.filter((s) => s.status === "ACTIVE")
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.student?.fullName}
-                </option>
-              ))}
-          </select>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm font-semibold">
+            Ученик
+            <select
+              value={linkId}
+              onChange={(e) => {
+                setLinkId(e.target.value);
+                setPicked(null);
+              }}
+              className={inputClass}
+              aria-label="Ученик"
+            >
+              <option value="">Выберите ученика</option>
+              {students
+                ?.filter((s) => s.status === "ACTIVE")
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.student?.fullName}
+                  </option>
+                ))}
+            </select>
+          </label>
           {exams && (
-            <ExamSelect
+            <ExamChoice
               exams={exams}
               value={examCode}
               onChange={(code) => {
@@ -209,28 +196,29 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           )}
         </div>
 
-        {linkId && examStats.length > 0 && exam && (
-          <div>
-            <p className="text-xs font-semibold text-text-muted">
-              Как ученик решал раньше — подсказка, что дать
-            </p>
-            <NumberAccuracy exam={exam} stats={examStats} className="mt-2" />
-          </div>
+        {students && !students.some((s) => s.status === "ACTIVE") && (
+          <Link className="text-sm text-primary font-semibold" href="/teacher/students/invite">
+            Пригласить первого ученика →
+          </Link>
         )}
-
+        {linkId && examStats.length > 0 && exam && (
+          <details className="disclosure">
+            <summary>Результаты ученика по темам</summary>
+            <NumberAccuracy exam={exam} stats={examStats} className="mt-2" />
+          </details>
+        )}
         {exam && (
           <div>
             <div className="space-y-3 rounded-2xl bg-surface-muted p-3 sm:p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-semibold">Быстрый выбор</p>
-                <span className="text-xs text-text-muted" aria-live="polite">
-                  {counts
-                    ? `Доступно заданий · ${totalInBank}`
-                    : countError
-                      ? "Ошибка загрузки банка"
-                      : "Загружаем банк…"}
-                </span>
-              </div>
+              <p className="text-sm font-bold" aria-live="polite">
+                {countError
+                  ? "Не удалось загрузить банк"
+                  : !counts
+                    ? "Загружаем задания…"
+                    : planTotal
+                      ? "Выбрано заданий · " + planTotal
+                      : "Какие задания дать?"}
+              </p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -278,107 +266,124 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
                   .
                 </p>
               )}
-              {examCode === "OGE_MATH" && scope === "builtin" && (
+              {planTotal === exam.numbers.length && examCode === "OGE_MATH" && scope === "builtin" && (
                 <p className="text-xs text-text-muted">
                   В полном варианте у №1–5 общее условие. При замене обновляются сразу пять заданий.
                 </p>
               )}
             </div>
-            <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-2">
-              {exam.numbers.map((n) => {
-                const count = plan[n.number] ?? 0;
-                const avail = available(n.number);
-                return (
-                  <div
-                    key={n.number}
-                    title={n.topic}
-                    className={`flex flex-col rounded-xl border-2 p-2.5 transition-colors ${
-                      count ? "border-primary bg-primary/5" : "border-border-subtle"
-                    } ${avail === 0 ? "opacity-45" : ""}`}
-                  >
-                    <div className="flex items-baseline justify-between">
-                      <span className="font-display font-extrabold">№{n.number}</span>
-                      <span className="text-[10px] tabular-nums text-text-muted">в банке {avail}</span>
+            <details className="disclosure mt-2">
+              <summary>Выбрать номера вручную</summary>
+              <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-2">
+                {exam.numbers.map((n) => {
+                  const count = plan[n.number] ?? 0;
+                  const avail = available(n.number);
+                  return (
+                    <div
+                      key={n.number}
+                      title={n.topic}
+                      className={`flex flex-col rounded-xl border-2 p-2.5 transition-colors ${
+                        count ? "border-primary bg-primary/5" : "border-border-subtle"
+                      } ${avail === 0 ? "opacity-45" : ""}`}
+                    >
+                      <div className="flex items-baseline justify-between">
+                        <span className="font-display font-extrabold">№{n.number}</span>
+                        <span className="text-[10px] tabular-nums text-text-muted">в банке {avail}</span>
+                      </div>
+                      <p className="mt-1 flex-1 text-xs leading-snug text-text-muted">
+                        {n.topic ?? "Задание " + n.number}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between">
+                        <button
+                          type="button"
+                          disabled={!count}
+                          onClick={() => setCount(n.number, count - 1)}
+                          aria-label={`Меньше заданий №${n.number}`}
+                          className="grid h-9 w-9 place-items-center rounded-lg bg-surface-muted disabled:opacity-40"
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span className="font-display text-lg font-bold tabular-nums">{count}</span>
+                        <button
+                          type="button"
+                          disabled={count >= avail || count >= 20 || planTotal >= 60}
+                          onClick={() => setCount(n.number, count + 1)}
+                          aria-label={`Больше заданий №${n.number}`}
+                          className="grid h-9 w-9 place-items-center rounded-lg bg-surface-muted disabled:opacity-40"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
                     </div>
-                    <p className="mt-1 flex-1 text-xs leading-snug text-text-muted">
-                      {n.topic ?? "Задание " + n.number}
-                    </p>
-                    <div className="mt-2 flex items-center justify-between">
-                      <button
-                        type="button"
-                        disabled={!count}
-                        onClick={() => setCount(n.number, count - 1)}
-                        aria-label={`Меньше заданий №${n.number}`}
-                        className="grid h-9 w-9 place-items-center rounded-lg bg-surface-muted disabled:opacity-40"
-                      >
-                        <Minus size={13} />
-                      </button>
-                      <span className="font-display text-lg font-bold tabular-nums">{count}</span>
-                      <button
-                        type="button"
-                        disabled={count >= avail || count >= 20 || planTotal >= 60}
-                        onClick={() => setCount(n.number, count + 1)}
-                        aria-label={`Больше заданий №${n.number}`}
-                        className="grid h-9 w-9 place-items-center rounded-lg bg-surface-muted disabled:opacity-40"
-                      >
-                        <Plus size={13} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </details>
+            <PlanTemplates
+              key={examCode + scope}
+              exam={examCode}
+              scope={scope}
+              plan={plan}
+              apply={applyPlan}
+            />
           </div>
         )}
-
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_14rem_13rem]">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            aria-label="Название работы"
-            placeholder={autoTitle || "Название работы"}
-            maxLength={200}
-            className={inputClass}
-          />
-          <input
-            type="datetime-local"
-            value={dueAt}
-            onChange={(e) => setDueAt(e.target.value)}
-            className={inputClass}
-            aria-label="Срок (необязательно)"
-          />
-          <select
-            value={scope}
-            onChange={(e) => {
-              setScope(e.target.value as BankScope);
-              setPlan({});
-              setPicked(null);
-            }}
-            className={inputClass}
-            aria-label="Из какого банка"
-          >
-            {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
-            <option value="all">Весь банк</option>
-            <option value="base">Только базовый</option>
-            <option value="own">Только мои</option>
-          </select>
-        </div>
-
-        {variants.controls}
-        <PlanTemplates key={examCode + scope} exam={examCode} scope={scope} plan={plan} apply={applyPlan} />
-        <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-          <span>Срок сдачи</span>
-          {DUE_PRESETS.map((p) => (
-            <button
-              key={p.label}
-              type="button"
-              onClick={() => setDueAt(toDateTimeInput(p.get()))}
-              className="rounded-lg bg-surface-muted px-3 py-2 hover:text-primary"
+        <details className="disclosure">
+          <summary>
+            Название, срок и настройки{dueAt ? " · до " + new Date(dueAt).toLocaleDateString("ru-RU") : ""}
+          </summary>
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_14rem_13rem] mt-3">
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              aria-label="Название работы"
+              placeholder={autoTitle || "Название работы"}
+              maxLength={200}
+              className={inputClass}
+            />
+            <input
+              type="datetime-local"
+              value={dueAt}
+              onChange={(e) => setDueAt(e.target.value)}
+              className={inputClass}
+              aria-label="Срок (необязательно)"
+            />
+            <select
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value as BankScope);
+                setPlan({});
+                setPicked(null);
+              }}
+              className={inputClass}
+              aria-label="Из какого банка"
             >
-              {p.label}
-            </button>
-          ))}
-        </div>
+              {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
+              <option value="all">Весь банк</option>
+              <option value="base">Только базовый</option>
+              <option value="own">Только мои</option>
+            </select>
+          </div>
+
+          <div className="my-3">{variants.controls}</div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+            <span>Срок сдачи</span>
+            {DUE_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => setDueAt(toDateTimeInput(p.get()))}
+                className="rounded-lg bg-surface-muted px-3 py-2 hover:text-primary"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <Link className="block my-3 text-sm text-primary" href="/teacher/bank">
+            Открыть банк заданий ↗
+          </Link>
+        </details>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -392,7 +397,9 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
                 ? "Подобрать заново"
                 : `Подобрать задания${planTotal ? ` (${planTotal})` : ""}`}
           </button>
-          {!linkId && <span className="text-sm text-text-muted">Сначала выберите ученика</span>}
+          {linkId && !planTotal && !create.isSuccess && (
+            <span className="text-sm text-text-muted">Выберите набор или номера заданий</span>
+          )}
           {pick.isError && (
             <span className="text-sm text-danger">
               {apiError(
@@ -411,8 +418,11 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
       {picked && (
         <section className="space-y-4">
+          <p className="text-sm font-bold break-words">
+            Для кого · {students?.find((s) => s.id === linkId)?.student?.fullName}
+          </p>
           {variants.toolbar(title.trim() || autoTitle, busy)}
-          <h2 className="font-display text-lg font-bold">Предпросмотр · {picked.length}</h2>
+
           {replace.isError && (
             <p role="alert" className="text-sm text-danger">
               {apiError(replace.error, "Не удалось заменить")}
@@ -425,62 +435,6 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
               {shortage.map((s) => `№${s.number} — нашлось ${s.found} из ${s.requested}`).join("; ")}.
             </p>
           )}
-          {picked.map((task, i) => (
-            <article key={task.id} className="sheet p-5">
-              <header className="flex flex-wrap items-center gap-3">
-                <span className="grid h-9 min-w-9 place-items-center rounded-full border-2 border-primary px-1 font-display text-sm font-extrabold text-primary">
-                  {i + 1}
-                </span>
-                <span className="text-sm font-semibold">
-                  №{task.number}
-                  {task.topic ? `, ${task.topic}` : ""}
-                </span>
-                {task.seenBefore && (
-                  <span className="rounded-full bg-[var(--marker-yellow)]/30 px-2 py-0.5 text-[11px] font-bold text-warning">
-                    уже попадалось
-                  </span>
-                )}
-                <span className="ml-auto flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => replace.mutate(task)}
-                    disabled={busy}
-                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10"
-                  >
-                    <RefreshCw size={13} />{" "}
-                    {replacementPlan(picked, task).length > 1 ? "Заменить №1–5" : "Заменить"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => setPicked(picked.filter((t) => t.id !== task.id))}
-                    aria-label="Убрать из работы"
-                    className="grid h-8 w-8 place-items-center rounded-lg text-text-muted hover:bg-danger/10 hover:text-danger"
-                  >
-                    <X size={15} />
-                  </button>
-                </span>
-              </header>
-              <div className="mt-3">
-                <TaskBody
-                  diagram={task.diagram}
-                  condition={task.condition}
-                  images={task.images}
-                  attachments={task.attachments}
-                />
-              </div>
-              <p className="mt-3 border-t border-border-subtle pt-2 text-sm">
-                <span className="text-text-muted">Ответ: </span>
-                <b className="font-display">{task.answer.split("|").join(" или ")}</b>
-              </p>
-              {task.solution && (
-                <details className="mt-2 text-sm">
-                  <summary className="cursor-pointer text-primary">Показать решение</summary>
-                  <MathText text={task.solution} className="mt-2" />
-                </details>
-              )}
-            </article>
-          ))}
           {picked.length > 0 && (
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -489,134 +443,73 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
                 onClick={() => create.mutate()}
                 className="rounded-xl bg-[var(--pen-green)] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
-                {create.isPending ? "Выдаём…" : `Выдать ученику: ${picked.length} ${taskWord(picked.length)}`}
+                {create.isPending ? "Выдаём…" : `Выдать · ${picked.length} ${taskWord(picked.length)}`}
               </button>
               {create.isError && (
                 <span className="text-sm text-danger">{apiError(create.error, "Не удалось выдать")}</span>
               )}
             </div>
           )}
-        </section>
-      )}
-
-      {!homework && (
-        <section>
-          <h2 className="font-display text-lg font-bold">Выданные тренировки</h2>
-          <div className="mt-3 space-y-3">
-            {visibleTrainings.map((t) => (
-              <div key={t.id} id={"work-" + t.id}>
-                <TrainingRow training={t} />
-              </div>
+          <details className="disclosure sheet p-4">
+            <summary>Посмотреть и заменить задания · {picked.length}</summary>
+            {picked.map((task, i) => (
+              <article key={task.id} className="sheet p-5">
+                <header className="flex flex-wrap items-center gap-3">
+                  <span className="grid h-9 min-w-9 place-items-center rounded-full border-2 border-primary px-1 font-display text-sm font-extrabold text-primary">
+                    {i + 1}
+                  </span>
+                  <span className="text-sm font-semibold">
+                    №{task.number}
+                    {task.topic ? `, ${task.topic}` : ""}
+                  </span>
+                  {task.seenBefore && (
+                    <span className="rounded-full bg-[var(--marker-yellow)]/30 px-2 py-0.5 text-[11px] font-bold text-warning">
+                      уже попадалось
+                    </span>
+                  )}
+                  <span className="ml-auto flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => replace.mutate(task)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10"
+                    >
+                      <RefreshCw size={13} />{" "}
+                      {replacementPlan(picked, task).length > 1 ? "Заменить №1–5" : "Заменить"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setPicked(picked.filter((t) => t.id !== task.id))}
+                      aria-label="Убрать из работы"
+                      className="grid h-8 w-8 place-items-center rounded-lg text-text-muted hover:bg-danger/10 hover:text-danger"
+                    >
+                      <X size={15} />
+                    </button>
+                  </span>
+                </header>
+                <div className="mt-3">
+                  <TaskBody
+                    diagram={task.diagram}
+                    condition={task.condition}
+                    images={task.images}
+                    attachments={task.attachments}
+                  />
+                </div>
+                <p className="mt-3 border-t border-border-subtle pt-2 text-sm">
+                  <span className="text-text-muted">Ответ: </span>
+                  <b className="font-display">{task.answer.split("|").join(" или ")}</b>
+                </p>
+                {task.solution && (
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer text-primary">Показать решение</summary>
+                    <MathText text={task.solution} className="mt-2" />
+                  </details>
+                )}
+              </article>
             ))}
-            {visibleTrainings.length === 0 && trainings && (
-              <p className="text-sm text-text-muted">
-                {linkId ? "Этому ученику тренировок ещё не выдавали." : "Пока ни одной."}
-              </p>
-            )}
-          </div>
+          </details>
         </section>
-      )}
-    </div>
-  );
-}
-
-function TrainingRow({ training }: { training: Training }) {
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(useSearchParams().get("focus") === training.id);
-  const { data: detail } = useQuery({
-    queryKey: ["teacher-training", training.id],
-    queryFn: () => trainingsApi.teacherGet(training.id),
-    enabled: open,
-  });
-  const remove = useMutation({
-    mutationFn: () => trainingsApi.remove(training.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["teacher-trainings"] }),
-  });
-  const submitted = training.status === "SUBMITTED";
-  const percent = submitted ? Math.round(((training.score ?? 0) / (training.maxScore || 1)) * 100) : null;
-
-  return (
-    <div className="sheet">
-      <div className="flex flex-wrap items-center gap-3 p-4">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
-        >
-          <ChevronDown
-            size={16}
-            className={`shrink-0 text-text-muted transition-transform ${open ? "rotate-180" : ""}`}
-          />
-          <span className="min-w-0">
-            <span className="block truncate font-semibold">{training.title}</span>
-            <span className="block text-xs text-text-muted">
-              {training.student?.fullName},{" "}
-              {new Date(training.createdAt).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })},{" "}
-              {training._count?.items ?? 0} заданий
-            </span>
-          </span>
-        </button>
-        {submitted ? (
-          <span className="font-display text-lg font-extrabold tabular-nums">
-            {training.score}
-            <span className="text-sm text-text-muted">/{training.maxScore}</span>
-            <span className="ml-2 text-xs font-semibold text-text-muted">{percent}%</span>
-          </span>
-        ) : (
-          <span className="rounded-full bg-surface-muted px-3 py-1 text-xs font-semibold text-text-muted">
-            решает
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            if (window.confirm("Удалить тренировку вместе с ответами ученика?")) remove.mutate();
-          }}
-          aria-label="Удалить тренировку"
-          className="grid h-8 w-8 place-items-center rounded-lg text-text-muted hover:bg-danger/10 hover:text-danger"
-        >
-          <Trash2 size={15} />
-        </button>
-      </div>
-
-      {open && (
-        <div className="border-t border-border-subtle px-4 py-3">
-          {!detail ? (
-            <p className="text-sm text-text-muted">Загружаем…</p>
-          ) : (
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs text-text-muted">
-                <tr>
-                  <th className="py-1 pr-3 font-semibold">№</th>
-                  <th className="py-1 pr-3 font-semibold">Ответ ученика</th>
-                  <th className="py-1 pr-3 font-semibold">Верный</th>
-                  <th className="py-1 font-semibold" />
-                </tr>
-              </thead>
-              <tbody>
-                {detail.items.map((item) => (
-                  <tr key={item.id} className="border-t border-border-subtle">
-                    <td className="py-1.5 pr-3 font-semibold tabular-nums">{item.number}</td>
-                    <td className="py-1.5 pr-3">
-                      {item.answer ?? <span className="text-text-muted">—</span>}
-                    </td>
-                    <td className="py-1.5 pr-3 text-text-muted">
-                      {item.task.answer.split("|").join(" или ")}
-                    </td>
-                    <td className="py-1.5">
-                      {item.isCorrect === true && (
-                        <Check size={16} className="text-mint" aria-label="верно" />
-                      )}
-                      {item.isCorrect === false && (
-                        <X size={16} className="text-danger" aria-label="неверно" />
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
       )}
     </div>
   );

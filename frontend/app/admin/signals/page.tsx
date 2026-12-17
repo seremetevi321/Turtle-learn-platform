@@ -11,16 +11,17 @@ export default function AdminSignalsPage() {
   return (
     <div>
       <PageHeader
-        title="Сигналы"
-        subtitle="Признаки того, что занятия или оплата могут уходить мимо центра. Это повод присмотреться, а не обвинение: проверьте переписку и поговорите с учеником."
+        title="Требуют внимания"
+        subtitle="Проверьте детали и обсудите их с учеником, прежде чем делать выводы."
       />
       <div className="space-y-6 px-6 pb-10 md:px-10">
         {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
 
-        <section className="sheet p-5">
-          <h2 className="font-display font-semibold">Контакты и договорённости в переписке</h2>
+        <details className="sheet disclosure p-4" open={!!data?.contacts.length}>
+          <summary>Контакты и договорённости в переписке · {data?.contacts.length ?? "…"}</summary>
           <p className="mt-1 text-xs text-text-muted">
-            Телефоны, ники и ссылки на мессенджеры, номера карт, фразы вроде «напрямую» и «переведи мне» за последние 90 дней.
+            Телефоны, ники и ссылки на мессенджеры, номера карт, фразы вроде «напрямую» и «переведи мне» за
+            последние 90 дней.
           </p>
           <ul className="mt-3 divide-y divide-border-subtle">
             {data?.contacts.map((c) => (
@@ -33,26 +34,38 @@ export default function AdminSignalsPage() {
                     {", "}
                     {shortDate(c.createdAt)}
                   </span>
-                  <Link href={`/admin/chats?open=${c.conversationId}`} className="font-semibold text-primary hover:underline">
+                  <Link
+                    href={`/admin/chats?open=${c.conversationId}`}
+                    className="font-semibold text-primary hover:underline"
+                  >
                     Открыть переписку
                   </Link>
                 </div>
-                <p className="mt-1 whitespace-pre-line rounded-xl bg-surface-muted px-3 py-2 text-sm">{c.text}</p>
-                <p className="mt-1 text-xs font-semibold text-danger">{c.hits.map((h) => `${h.label}: «${h.match}»`).join("; ")}</p>
+                <p className="mt-1 whitespace-pre-line rounded-xl bg-surface-muted px-3 py-2 text-sm">
+                  {c.text}
+                </p>
+                <p className="mt-1 text-xs font-semibold text-danger">
+                  {c.hits.map((h) => `${h.label}: «${h.match}»`).join("; ")}
+                </p>
               </li>
             ))}
-            {data?.contacts.length === 0 && <li className="py-3 text-sm text-text-muted">Ничего подозрительного.</li>}
+            {data?.contacts.length === 0 && (
+              <li className="py-3 text-sm text-text-muted">Ничего подозрительного.</li>
+            )}
           </ul>
-        </section>
+        </details>
 
-        <section className="sheet p-5">
-          <h2 className="font-display font-semibold">Ученики в зоне риска</h2>
+        <details className="sheet disclosure p-4" open={!!data?.atRisk.length}>
+          <summary>Ученики в зоне риска · {data?.atRisk.length ?? "…"}</summary>
           <p className="mt-1 text-xs text-text-muted">
             Числятся у репетитора, но занятий нет две недели; частые отмены; недавно ушли от репетитора.
           </p>
           <ul className="mt-3 divide-y divide-border-subtle text-sm">
             {data?.atRisk.map((r) => (
-              <li key={`${r.linkId}-${r.reason}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <li
+                key={`${r.linkId}-${r.reason}`}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5"
+              >
                 <Link href={`/admin/students/${r.student.id}`} className="font-semibold hover:text-primary">
                   {r.student.fullName}
                 </Link>
@@ -66,14 +79,17 @@ export default function AdminSignalsPage() {
                 </span>
               </li>
             ))}
-            {data?.atRisk.length === 0 && <li className="py-3 text-text-muted">Все ученики занимаются регулярно.</li>}
+            {data?.atRisk.length === 0 && (
+              <li className="py-3 text-text-muted">Все ученики занимаются регулярно.</li>
+            )}
           </ul>
-        </section>
+        </details>
 
-        <section className="sheet p-5">
-          <h2 className="font-display font-semibold">Расхождения в сверке</h2>
+        <details className="sheet disclosure p-4" open={!!data?.checkIns.length}>
+          <summary>Расхождения в сверке · {data?.checkIns.length ?? "…"}</summary>
           <p className="mt-1 text-xs text-text-muted">
-            Ученик назвал больше занятий, чем репетитор отметил на платформе. Самый надёжный признак занятий «на стороне».
+            Ученик назвал больше занятий, чем репетитор отметил на платформе. Самый надёжный признак занятий
+            «на стороне».
           </p>
           <ul className="mt-3 divide-y divide-border-subtle text-sm">
             {data?.checkIns.map((c) => (
@@ -96,7 +112,7 @@ export default function AdminSignalsPage() {
             ))}
             {data?.checkIns.length === 0 && <li className="py-3 text-text-muted">Расхождений нет.</li>}
           </ul>
-        </section>
+        </details>
       </div>
     </div>
   );

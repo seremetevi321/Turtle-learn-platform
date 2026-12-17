@@ -61,13 +61,39 @@ export function NumberCell({
       title={title}
       aria-pressed={active}
       className={`flex min-w-[3.25rem] flex-col items-center rounded-xl border-2 px-2 py-1.5 transition-colors ${
-        active
-          ? "border-primary bg-primary/10 text-primary"
-          : "border-border-subtle hover:border-primary/40"
+        active ? "border-primary bg-primary/10 text-primary" : "border-border-subtle hover:border-primary/40"
       }`}
     >
       <span className="font-display text-base font-extrabold tabular-nums">{label ?? `№${number}`}</span>
       {children}
     </button>
+  );
+}
+
+export function ExamChoice({
+  exams,
+  value,
+  onChange,
+}: {
+  exams: ExamDef[];
+  value: string;
+  onChange: (code: string) => void;
+}) {
+  return (
+    <label className="text-sm font-semibold grid gap-2">
+      Экзамен
+      <select
+        aria-label="Экзамен"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
+      >
+        {exams.map((e) => (
+          <option key={e.code} value={e.code}>
+            {e.title}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

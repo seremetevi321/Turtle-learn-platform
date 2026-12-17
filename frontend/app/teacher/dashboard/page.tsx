@@ -95,27 +95,27 @@ export default function TeacherDashboardPage() {
 
         <div className={`dashboard-totals grid grid-cols-3 gap-2 sm:gap-4 ${next ? "mt-4" : ""}`}>
           <Link href="/teacher/students">
-            <StatTile value={students?.length ?? 0} label="Учеников занимается" tone="blue" />
+            <StatTile value={students?.length ?? 0} label="Учеников" tone="blue" />
           </Link>
           <Link href="/teacher/schedule">
-            <StatTile value={scheduledAhead?.length ?? 0} label="Занятий впереди" tone="green" />
+            <StatTile value={scheduledAhead?.length ?? 0} label="Уроков впереди" tone="green" />
           </Link>
-          <a href="#review">
+          <Link href="/teacher/review">
             <StatTile
               value={toCheck?.length ?? 0}
-              label="Работ ждут проверки"
+              label="На проверку"
               tone={toCheck?.length ? "coral" : "ink"}
             />
-          </a>
+          </Link>
         </div>
         <div className="flex flex-wrap mt-4 gap-2">
-          <Link className="quick-action" href="/teacher/homework?bank=1">
-            + Задание
+          <Link className="quick-action" href="/teacher/homework/new">
+            + Выдать ДЗ
           </Link>
-          <Link className="tool-button bg-surface" href="/teacher/schedule">
+          <Link className="tool-button bg-surface" href="/teacher/schedule/new">
             + Урок
           </Link>
-          <Link className="tool-button bg-surface" href="/teacher/special-work?bank=1">
+          <Link className="tool-button bg-surface" href="/teacher/special-work/new">
             + Пробник
           </Link>
         </div>
@@ -150,11 +150,11 @@ export default function TeacherDashboardPage() {
 
           <Sheet accent={toCheck?.length ? "var(--marker-coral)" : undefined}>
             <SheetTitle>
-              <span id="review">Ждут проверки</span>
+              <Link href="/teacher/review">На проверку ↗</Link>
             </SheetTitle>
             {(homeworkFailed || extra.isError) && <p role="alert">Не удалось загрузить список работ</p>}
             <ul className="mt-4 space-y-0">
-              {toCheck?.map((hw) => (
+              {toCheck?.slice(0, 4).map((hw) => (
                 <li
                   key={hw.id}
                   className="flex items-baseline justify-between gap-4 border-b border-border-subtle py-2.5 text-sm last:border-0"
@@ -172,6 +172,13 @@ export default function TeacherDashboardPage() {
                   <span className="max-w-[45%] text-text-muted">{hw.student?.fullName}</span>
                 </li>
               ))}
+              {toCheck && toCheck.length > 4 && (
+                <li>
+                  <Link href="/teacher/review" className="text-primary text-sm py-3 block">
+                    Все работы · {toCheck.length} →
+                  </Link>
+                </li>
+              )}
               {toCheck?.length === 0 && <Empty>Все работы проверены.</Empty>}
             </ul>
           </Sheet>

@@ -55,8 +55,8 @@ const guide = {
     ["homework", "Откройте задания", "Отправьте решение, а затем посмотрите оценку и разбор."],
   ],
   admin: [
-    ["teachers", "Проверьте заявки", "Подтвердите преподавателей и настройте ставки."],
-    ["signals", "Посмотрите сигналы", "Узнайте, кому нужна помощь."],
+    ["requests", "Проверьте заявки", "Подтвердите преподавателей и настройте ставки."],
+    ["signals", "Что требует внимания", "Узнайте, кому нужна помощь."],
     ["finance", "Сверьте расчёты", "Проверьте оплаты учеников и выплаты преподавателям."],
   ],
 };
@@ -132,7 +132,10 @@ export function Tools({ items, uid }: { items: NavItem[]; uid: string }) {
               <Link
                 className="tile p-2 sm:p-3 hover:bg-surface-muted"
                 key={page}
-                href={items.find((i) => i.href.endsWith("/" + page))!.href}
+                href={
+                  items.find((i) => i.href.endsWith("/" + page))?.create?.href ??
+                  items.find((i) => i.href.endsWith("/" + page))!.href
+                }
                 onClick={close}
               >
                 <b className="text-sm">
@@ -214,6 +217,9 @@ function Results({ items, role, close }: { items: NavItem[]; role: keyof typeof 
   const hits = items
     .filter((i) => matches(i.label))
     .map((i) => ({ label: i.label, href: i.href, type: "Раздел" }));
+  if (teacher)
+    for (const item of items)
+      if (item.create && matches(item.create.label)) hits.push({ ...item.create, type: "Быстрое действие" });
   if (enabled) {
     if (admin) hits.push(...(people.data ?? []).filter((p) => matches(p.label)));
     else {

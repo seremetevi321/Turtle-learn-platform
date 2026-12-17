@@ -408,3 +408,43 @@ body:has(dialog[open]) {overflow:hidden}
   .roster-table td[data-label]:not(:first-child)::before {content:attr(data-label);display:inline-block;color:var(--text-muted);font-size:.8rem;margin-right:.65rem}
   .roster-table button {min-height:44px}
 }
+
+/* Сайдбар рабочих кабинетов. Раздел и создание — отдельные ссылки. */
+.ink-panel[data-staff] > a:first-child {padding: 1.1rem 1.25rem .75rem}
+.ink-panel[data-staff] > a:first-child img {height:42px;width:auto}
+.ink-panel[data-staff] nav {padding-block:.25rem}
+.nav-section {
+  margin: 1rem .75rem .35rem;
+  color:rgb(255 255 255 / .54);
+  font-size:.7rem;
+  font-weight:650;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+}
+.staff-link {
+ display:flex; align-items:center; position:relative;
+ border-radius:.8rem; color:rgb(255 255 255 / .78);
+ font-size:.875rem; line-height:1.15; font-weight:500;
+}
+.staff-link > a:first-child {min-height:clamp(34px,4.5vh,42px)}
+.staff-link:hover,.staff-link:focus-within {background:rgb(255 255 255 / .06);color:white}
+.staff-link[data-current=true] {background:rgb(255 255 255 / .11);color:white;font-weight:650}
+.staff-link[data-current=true]::before {content:"";position:absolute;left:0;top:24%;height:52%;width:4px;border-radius:4px;background:var(--marker-yellow)}
+.nav-create {display:grid;place-items:center;min-height:32px;min-width:32px;margin-right:3px;border-radius:10px;background:rgb(255 255 255 / .06)}
+.nav-create:is(:hover,:focus-visible) {background:var(--marker-yellow);color:#17192d}
+.disclosure>summary {cursor:pointer;font-size:.88rem;font-weight:600;min-height:42px;line-height:1.4;padding:.7rem 0}
+.disclosure>summary::marker {color:var(--pen-blue)}
+.disclosure[open]>summary,.disclosure>summary:hover {color:var(--pen-blue)}
+.disclosure+.disclosure {border-top:1px solid var(--border-subtle)}
+@media(max-height:800px){
+ .nav-section {margin-top:.65rem}
+ .ink-panel[data-staff] > a:first-child {padding-block:.55rem .25rem}
+ .ink-panel[data-staff] > div:last-child {padding:.6rem;margin:.5rem}
+}
+@media(min-width:768px) and (max-width:1023px){
+ .ink-panel[data-staff] nav {padding-inline:.4rem}
+ .staff-link {font-size:.82rem}
+ .staff-link>a:first-child {padding-inline:.55rem;gap:.45rem}
+}
+.staff-link[data-separate=true] {margin-top:.65rem}
+.staff-link[data-separate=true]::after {position:absolute;content:"";inset:-.34rem .7rem auto;border-top:1px solid rgb(255 255 255 / .12)}

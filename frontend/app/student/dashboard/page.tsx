@@ -57,7 +57,7 @@ export default function StudentDashboardPage() {
             .map((w) => ({ ...w, href: "/student/trainings/" + w.id })),
         ].sort((a, b) => (a.dueAt ?? "z").localeCompare(b.dueAt ?? "z"))
       : undefined;
-  const done = homework?.filter((h) => h.status === "CHECKED").length ?? 0;
+  const done = homework?.filter((h) => h.status === "CHECKED" || h.status === "SUBMITTED").length ?? 0;
   const total = homework?.length ?? 0;
   const completionRate = total > 0 ? Math.round((done / total) * 100) : 0;
 

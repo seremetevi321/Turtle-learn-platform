@@ -15,6 +15,22 @@ import {
 import { UploadOwnershipService } from '../common/upload-ownership.service';
 import { CreateLessonDto, MoveLessonDto } from './dto/create-lesson.dto';
 
+// В расписание не попадают ставки, расчёты и внутренние заметки.
+const calendarFields = {
+  id: true,
+  linkId: true,
+  teacherId: true,
+  startAt: true,
+  endAt: true,
+  subject: true,
+  status: true,
+  attachments: true,
+  meetingUrl: true,
+  slotOccurrence: true,
+  autoClose: true,
+  autoCompletedAt: true,
+} as const;
+
 const MIN_DURATION_MIN = 15;
 const MAX_DURATION_MIN = 300;
 /**
@@ -77,6 +93,7 @@ export class ScheduleService {
       }
 
       return tx.lesson.create({
+        select: calendarFields,
         data: {
           teacherId,
           linkId: link.id,
@@ -100,24 +117,24 @@ export class ScheduleService {
         select: {
           startAt: true,
           endAt: true,
-          slotId: true,
+          autoCompletedAt: true,
           slotOccurrence: true,
           status: true,
         },
       });
       if (!lesson) throw new NotFoundException('Занятие недоступно');
       if (
-        lesson.status !== LessonStatus.SCHEDULED ||
+        (lesson.status !== LessonStatus.SCHEDULED && !lesson.autoCompletedAt) ||
         +lesson.startAt !== Date.parse(dto.previousStart)
       )
         throw new ConflictException('Урок изменился. Обновите расписание.');
       if (
-        +lesson.startAt <= Date.now() ||
+        +lesson.startAt === +startAt ||
         +startAt <= Date.now() ||
         startAt > this.window().lte
       )
         throw new BadRequestException(
-          'Перенос доступен только для будущих занятий в пределах 400 дней.',
+          'Выберите новое время в будущем в пределах 400 дней.',
         );
       const endAt = new Date(+startAt + (+lesson.endAt - +lesson.startAt));
       const overlap = await tx.lesson.findFirst({
@@ -137,15 +154,21 @@ export class ScheduleService {
           teacherId,
           id,
           startAt: lesson.startAt,
-          status: LessonStatus.SCHEDULED,
+          OR: [
+            { status: 'SCHEDULED' },
+            { status: 'COMPLETED', autoCompletedAt: { not: null } },
+          ],
           link: { status: 'ACTIVE' },
         },
         data: {
           startAt,
           endAt,
-          slotOccurrence: lesson.slotId
-            ? (lesson.slotOccurrence ?? lesson.startAt)
-            : null,
+          status: 'SCHEDULED',
+          autoClose: true,
+          autoCompletedAt: null,
+          chargeAmount: null,
+          teacherPayAmount: null,
+          slotOccurrence: lesson.slotOccurrence ?? lesson.startAt,
         },
       });
       if (!result.count)
@@ -167,7 +190,15 @@ export class ScheduleService {
     const teacherId = await this.profiles.getTeacherProfileId(teacherUserId);
     return this.prisma.lesson.findMany({
       where: { teacherId, startAt: this.window() },
-      include: { link: { include: { student: true } } },
+      select: {
+        ...calendarFields,
+        link: {
+          select: {
+            status: true,
+            student: { select: { id: true, fullName: true, avatarUrl: true } },
+          },
+        },
+      },
       orderBy: { startAt: 'asc' },
     });
   }
@@ -176,33 +207,30 @@ export class ScheduleService {
     const studentId = await this.profiles.getStudentProfileId(studentUserId);
     return this.prisma.lesson.findMany({
       where: { link: { studentId }, startAt: this.window() },
-      include: { teacher: { select: TEACHER_PUBLIC_SELECT } },
+      select: { ...calendarFields, teacher: { select: TEACHER_PUBLIC_SELECT } },
       orderBy: { startAt: 'asc' },
     });
   }
 
-  /**
-   * Урок без явного завершения навсегда оставался «Запланировано», поэтому
-   * прошедшие занятия выглядели как предстоящие. Отметку ставит учитель.
-   */
+  // Ручная сверка старых занятий.
   async completeLesson(teacherUserId: string, lessonId: string) {
     const teacherId = await this.profiles.getTeacherProfileId(teacherUserId);
     const lesson = await this.prisma.lesson.findFirst({
       where: { id: lessonId, teacherId },
-      select: { startAt: true, link: { select: PRICING_SELECT } },
+      select: { startAt: true, endAt: true, link: { select: PRICING_SELECT } },
     });
     if (!lesson) throw new NotFoundException('Занятие не найдено');
-    // Проведённым можно отметить только начавшееся занятие: иначе будущие
-    // уроки попадали бы в оплату раньше, чем состоялись
-    if (lesson.startAt > new Date()) {
-      throw new BadRequestException(
-        'Занятие ещё не началось — отметить его можно после начала',
-      );
-    }
+    if (lesson.endAt > new Date())
+      throw new BadRequestException('Занятие ещё не закончилось');
     // Снимок цен в момент проведения: если руководитель потом поменяет
     // цену, уже проведённые занятия не пересчитаются
     const result = await this.prisma.lesson.updateMany({
-      where: { id: lessonId, teacherId, status: LessonStatus.SCHEDULED },
+      where: {
+        id: lessonId,
+        teacherId,
+        startAt: lesson.startAt,
+        status: LessonStatus.SCHEDULED,
+      },
       data: {
         status: LessonStatus.COMPLETED,
         ...completionSnapshot(lesson.link),
@@ -211,17 +239,42 @@ export class ScheduleService {
     return { completed: result.count > 0 };
   }
 
-  /**
-   * Отменить можно только запланированный урок. Раньше отменялся и
-   * проведённый — и молча пропадал из «заработано» в финансах.
-   */
-  async cancelLesson(teacherUserId: string, lessonId: string) {
+  async cancelLesson(
+    teacherUserId: string,
+    lessonId: string,
+    previousStart?: string,
+  ) {
     const teacherId = await this.profiles.getTeacherProfileId(teacherUserId);
-    // where по id + teacherId одновременно проверяет владение уроком
-    const result = await this.prisma.lesson.updateMany({
-      where: { id: lessonId, teacherId, status: LessonStatus.SCHEDULED },
-      data: { status: LessonStatus.CANCELLED },
+    return this.prisma.$transaction(async (tx) => {
+      await lockKey(tx, `slots:${teacherId}`);
+      const result = await tx.lesson.updateMany({
+        where: {
+          teacherId,
+          id: lessonId,
+          link: { status: 'ACTIVE' },
+          ...(previousStart
+            ? {
+                startAt: new Date(previousStart),
+                OR: [
+                  { status: 'SCHEDULED' as const },
+                  {
+                    status: 'COMPLETED' as const,
+                    autoCompletedAt: { not: null },
+                  },
+                ],
+              }
+            : { status: LessonStatus.SCHEDULED, slotOccurrence: null }),
+        },
+        data: {
+          status: 'CANCELLED',
+          autoCompletedAt: null,
+          chargeAmount: null,
+          teacherPayAmount: null,
+        },
+      });
+      if (previousStart && !result.count)
+        throw new ConflictException('Урок изменился. Обновите расписание.');
+      return { cancelled: result.count > 0 };
     });
-    return { cancelled: result.count > 0 };
   }
 }

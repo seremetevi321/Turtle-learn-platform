@@ -227,7 +227,7 @@ export default function AdminTeacherPage({ params }: { params: Promise<{ id: str
                         data-label="Статус"
                         className={`py-2 pr-3 text-xs ${LESSON_STATUS[l.status].className}`}
                       >
-                        {l.status === "SCHEDULED" && new Date(l.startAt) < new Date() ? (
+                        {l.status === "SCHEDULED" && new Date(l.endAt) < new Date() ? (
                           // Прошедшее, но не отмеченное занятие — руководитель может отметить сам
                           <span className="inline-flex items-center gap-1">
                             <span className="text-warning">не отмечено</span>

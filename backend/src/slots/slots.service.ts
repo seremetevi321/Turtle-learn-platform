@@ -89,6 +89,7 @@ export class SlotsService {
     // успело бы создать уроки этого слота, и после удаления они остались бы
     // в календаре без слота
     return this.prisma.$transaction(async (tx) => {
+      await lockKey(tx, `slots:${teacherId}`);
       await lockKey(tx, `slots:${linkId}`);
       const removedLessons = await tx.lesson.deleteMany({
         where: {
@@ -184,10 +185,23 @@ export class SlotsService {
     });
 
     const exceptions = await tx.lesson.findMany({
-      where: { teacherId, slotId: slot.id, slotOccurrence: { in: starts } },
-      select: { slotOccurrence: true },
+      where: {
+        teacherId,
+        slotId: slot.id,
+        OR: [
+          { slotOccurrence: { in: starts } },
+          {
+            status: 'CANCELLED',
+            slotOccurrence: null,
+            startAt: { in: starts },
+          },
+        ],
+      },
+      select: { slotOccurrence: true, startAt: true },
     });
-    const moved = new Set(exceptions.map((l) => l.slotOccurrence.getTime()));
+    const moved = new Set(
+      exceptions.map((l) => (l.slotOccurrence ?? l.startAt).getTime()),
+    );
     const fresh = starts.filter((startAt) => {
       if (moved.has(startAt.getTime())) return false;
       const endAt = startAt.getTime() + durationMs;

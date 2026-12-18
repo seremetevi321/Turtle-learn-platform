@@ -81,7 +81,8 @@ export const scheduleApi = {
     attachments?: string[];
     meetingUrl?: string;
   }) => api.post<Lesson>("/teacher/lessons", data).then((r) => r.data),
-  cancelLesson: (id: string) => api.patch(`/teacher/lessons/${id}/cancel`).then((r) => r.data),
+  cancelLesson: ({ id, startAt }: Lesson) =>
+    api.patch(`/teacher/lessons/${id}/cancel`, { previousStart: startAt }).then((r) => r.data),
   completeLesson: (id: string) => api.patch(`/teacher/lessons/${id}/complete`).then((r) => r.data),
 };
 

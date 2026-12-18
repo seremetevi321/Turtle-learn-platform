@@ -48,6 +48,9 @@ export interface TeacherStudentLink {
 }
 
 export interface Lesson {
+  autoClose: boolean;
+  autoCompletedAt: string | null;
+  slotOccurrence: string | null;
   id: string;
   linkId: string;
   startAt: string;

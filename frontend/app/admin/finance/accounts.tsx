@@ -34,6 +34,7 @@ export function Accounts({ view }: { view: keyof typeof views }) {
   } = useQuery({
     enabled: !history,
     queryKey: ["admin-ledger", month],
+    refetchOnMount: "always",
     queryFn: () => adminApi.ledger(month),
   });
   const {

@@ -94,7 +94,9 @@ export class StatsService {
       items.filter((i) => i.status === status).length;
 
     // Сдал ли вовремя: учитываем только задания со сроком, иначе доля врёт
-    const withDue = homework.filter((h) => h.dueAt);
+    const withDue = homework.filter(
+      (h) => h.dueAt && (h.submittedAt || h.dueAt <= new Date()),
+    );
     const onTime = withDue.filter(
       (h) => h.submittedAt && h.submittedAt <= (h.dueAt as Date),
     ).length;

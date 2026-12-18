@@ -301,7 +301,10 @@ model Lesson {
   teacherPayAmount Int?
   /// Из какого постоянного слота разложен урок. Нужен, чтобы при удалении
   /// слота убрать и его будущие уроки, а не оставлять «призраков» в календаре.
-  /// Время слота до первого индивидуального переноса
+  /// Автоматическое закрытие отключено только для старых неразобранных уроков.
+  autoClose Boolean @default(true)
+  autoCompletedAt DateTime?
+  /// Исходная дата до первого разового переноса, включая нерегулярные уроки.
   slotOccurrence DateTime?
   slotId      String?
   slot        RecurringSlot? @relation(fields: [slotId], references: [id], onDelete: SetNull)
@@ -313,6 +316,7 @@ model Lesson {
   @@index([teacherId, startAt])
   @@index([linkId, startAt])
   @@index([slotId])
+  @@index([status, endAt])
 }
 
 // ──────────────────────────────────────────────

@@ -107,6 +107,12 @@ it('Продление расписания не дублирует перене
       where: { linkId },
       orderBy: { startAt: 'asc' },
     });
+    await h
+      .http()
+      .patch('/teacher/lessons/' + lessons[0].id + '/cancel')
+      .set(auth(t))
+      .send({ previousStart: lessons[0].startAt })
+      .expect(200);
     const occurrence = lessons[1];
     expect(occurrence).toBeDefined();
     let previousStart = occurrence.startAt;

@@ -20,6 +20,8 @@ export default function TeacherFinancePage() {
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["finance", month],
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
     queryFn: () => financeApi.report(month),
   });
 
@@ -129,8 +131,8 @@ export default function TeacherFinancePage() {
               ))}
               {data.lessons.length === 0 && (
                 <p className="text-sm text-text-muted">
-                  В этом месяце ещё нет проведённых занятий. Отметьте занятие как «Проведён» в расписании —
-                  оно появится здесь.
+                  В этом месяце ещё нет проведённых занятий. После окончания урока по расписанию начисление
+                  появится здесь автоматически.
                 </p>
               )}
             </div>

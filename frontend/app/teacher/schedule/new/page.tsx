@@ -56,6 +56,7 @@ export default function TeacherSchedulePage() {
     <>
       <PageHeader
         title="Новый урок"
+        subtitle="Урок закроется автоматически в указанное время окончания."
         action={
           <Link className="text-sm font-semibold text-primary" href="/teacher/schedule">
             Расписание →
@@ -71,7 +72,16 @@ export default function TeacherSchedulePage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (linkId && startAt) createLesson.mutate();
+            if (
+              linkId &&
+              startAt &&
+              (!endPreview ||
+                endPreview > new Date() ||
+                window.confirm(
+                  "Урок уже закончился. Он будет учтён как проведённый и попадёт в расчёты. Продолжить?",
+                ))
+            )
+              createLesson.mutate();
           }}
           className="grid gap-3 sheet p-5 sm:grid-cols-2 lg:grid-cols-4"
         >

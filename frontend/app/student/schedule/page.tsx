@@ -20,6 +20,8 @@ export default function StudentSchedulePage() {
     refetch,
   } = useQuery({
     queryKey: ["student-lessons"],
+    refetchInterval: 30_000,
+    refetchOnMount: "always",
     queryFn: scheduleApi.studentLessons,
   });
 
@@ -113,7 +115,7 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
                 <div
                   key={lesson.id}
                   id={"work-" + lesson.id}
-                  className={`flex items-start gap-4 sheet lift p-4 ${key === today ? "marked" : ""}`}
+                  className={`flex flex-wrap items-start gap-3 sheet lift p-4 ${key === today ? "marked" : ""}`}
                   style={
                     key === today
                       ? ({ "--marker-accent": "var(--marker-yellow)" } as React.CSSProperties)
@@ -135,8 +137,8 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
                       })}
                     </p>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">
+                  <div className="flex-1 min-w-[125px]">
+                    <p className="font-medium [overflow-wrap:anywhere]">
                       {lesson.subject ?? "Занятие"}
                       <span className="text-text-muted"> · {lesson.teacher?.fullName}</span>
                     </p>
@@ -144,7 +146,7 @@ function GroupedLessons({ lessons }: { lessons: Lesson[] }) {
                       lesson.status === "SCHEDULED" ||
                       (lesson.attachments && lesson.attachments.length > 0)) && (
                       <div className="mt-1 flex flex-wrap items-center gap-3">
-                        {lesson.meetingUrl && (
+                        {lesson.meetingUrl && lesson.status === "SCHEDULED" && (
                           <a
                             href={lesson.meetingUrl}
                             target="_blank"

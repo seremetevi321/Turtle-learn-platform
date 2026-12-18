@@ -13,6 +13,7 @@ import {
   TeacherStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { lockKey } from '../common/advisory-lock';
 import { AccessService } from '../common/access.service';
 import { LinksService } from '../links/links.service';
 import { ChatRealtimeService } from '../chat/chat-realtime.service';
@@ -338,11 +339,17 @@ export class AdminPeopleService {
   async settleLesson(lessonId: string, outcome: 'COMPLETED' | 'CANCELLED') {
     const lesson = await this.prisma.lesson.findUnique({
       where: { id: lessonId },
-      select: { link: { select: PRICING_SELECT } },
+      select: { startAt: true, endAt: true, link: { select: PRICING_SELECT } },
     });
     if (!lesson) throw new NotFoundException('Занятие не найдено');
+    if (outcome === 'COMPLETED' && lesson.endAt > new Date())
+      throw new BadRequestException('Занятие ещё не закончилось');
     const { count } = await this.prisma.lesson.updateMany({
-      where: { id: lessonId, status: LessonStatus.SCHEDULED },
+      where: {
+        id: lessonId,
+        startAt: lesson.startAt,
+        status: LessonStatus.SCHEDULED,
+      },
       data:
         outcome === 'COMPLETED'
           ? {
@@ -425,41 +432,47 @@ export class AdminPeopleService {
       teacherPayType: dto.teacherPayType,
       teacherPayValue: dto.teacherPayValue,
     };
-    await this.prisma.$transaction([
-      this.prisma.teacherStudentLink.update({
+    await this.prisma.$transaction(async (tx) => {
+      // Смена ставки и автоматический снимок цен не должны чередоваться.
+      await lockKey(tx, 'schedule:close-due');
+      await tx.teacherStudentLink.update({
         where: { id: linkId },
         data: pricing,
-      }),
+      });
       // Проведённые занятия без снимка цен получают цены сейчас — иначе
       // они пересчитывались бы при каждой следующей смене цены
-      this.prisma.lesson.updateMany({
+      await tx.lesson.updateMany({
         where: {
           linkId,
           status: LessonStatus.COMPLETED,
           chargeAmount: null,
         },
         data: { chargeAmount: pricing.pricePerLesson },
-      }),
+      });
       // Доля преподавателя: фиксированная — как есть; процент — от цены
       // именно этого занятия (снимок мог быть сделан по старой цене)
-      pricing.teacherPayType === PayType.PERCENT &&
-      pricing.teacherPayValue !== null
-        ? this.prisma.$executeRaw`
+      if (
+        pricing.teacherPayType === PayType.PERCENT &&
+        pricing.teacherPayValue !== null
+      ) {
+        await tx.$executeRaw`
             UPDATE "Lesson"
             SET "teacherPayAmount" = ROUND("chargeAmount" * ${pricing.teacherPayValue}::numeric / 100)
             WHERE "linkId" = ${linkId}
               AND "status" = 'COMPLETED'
               AND "teacherPayAmount" IS NULL
-              AND "chargeAmount" IS NOT NULL`
-        : this.prisma.lesson.updateMany({
-            where: {
-              linkId,
-              status: LessonStatus.COMPLETED,
-              teacherPayAmount: null,
-            },
-            data: { teacherPayAmount: teacherPayFor(pricing) },
-          }),
-    ]);
+              AND "chargeAmount" IS NOT NULL`;
+      } else {
+        await tx.lesson.updateMany({
+          where: {
+            linkId,
+            status: LessonStatus.COMPLETED,
+            teacherPayAmount: null,
+          },
+          data: { teacherPayAmount: teacherPayFor(pricing) },
+        });
+      }
+    });
     return { ok: true, teacherPayPerLesson: teacherPayFor(pricing) };
   }
 

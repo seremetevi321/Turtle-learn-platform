@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ContactRound,
   Home,
   Calendar,
   BookOpen,
@@ -34,6 +35,7 @@ const navItems: NavItem[] = [
   { href: "/student/library", label: "Материалы", icon: FolderOpen },
   { href: "/student/videos", label: "Видео-разборы", icon: PlayCircle },
   { href: "/student/achievements", label: "Достижения", icon: Award },
+  { href: "/student/parent", label: "Родитель", icon: ContactRound },
   { href: "/student/profile", label: "Профиль", icon: User },
 ];
 

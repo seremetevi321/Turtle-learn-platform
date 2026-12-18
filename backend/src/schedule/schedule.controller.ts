@@ -14,7 +14,11 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { ScheduleService } from './schedule.service';
-import { CreateLessonDto, MoveLessonDto } from './dto/create-lesson.dto';
+import {
+  CancelLessonDto,
+  CreateLessonDto,
+  MoveLessonDto,
+} from './dto/create-lesson.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller()
@@ -57,7 +61,11 @@ export class ScheduleController {
 
   @Patch('teacher/lessons/:id/cancel')
   @Roles(Role.TEACHER)
-  cancel(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.scheduleService.cancelLesson(user.sub, id);
+  cancel(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: CancelLessonDto,
+  ) {
+    return this.scheduleService.cancelLesson(user.sub, id, dto?.previousStart);
   }
 }

@@ -1,4 +1,6 @@
 "use client";
+import { useState, useRef } from "react";
+import { toDateTimeInput } from "@/lib/dates";
 import { Retry, Failure } from "@/components/feedback";
 import { useSearchParams } from "next/navigation";
 
@@ -6,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { Paperclip, Presentation, Video } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-import { LessonStatusBadge, lessonStarted } from "@/components/lesson-status";
+import { LessonStatusBadge, LessonActions, type EditLesson } from "@/components/lesson-status";
 import { LessonCalendar } from "@/components/lesson-calendar";
 import { scheduleApi } from "@/lib/endpoints";
 import { resolveFileUrl } from "@/lib/uploads";
@@ -22,24 +24,70 @@ export default function TeacherSchedulePage() {
     refetch,
   } = useQuery({
     queryKey: ["teacher-lessons"],
+    refetchInterval: 30_000,
+    refetchOnMount: "always",
     queryFn: scheduleApi.teacherLessons,
   });
 
-  const completeLesson = useMutation({
-    mutationFn: (id: string) => scheduleApi.completeLesson(id),
-    onSuccess: () => {
-      for (const key of ["teacher-lessons", "notifications", "finance", "admin-ledger", "admin-overview"])
-        void queryClient.invalidateQueries({ queryKey: [key] });
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [change, setChange] = useState<{ lesson: Lesson; action: Parameters<EditLesson>[1] } | null>(null);
+  const [date, setDate] = useState("");
+  const [destination, setDestination] = useState<Date>();
+  const [notice, setNotice] = useState("");
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!change) return;
+      const { lesson, action } = change;
+      if (action === "move")
+        await scheduleApi.moveLesson({
+          id: lesson.id,
+          previousStart: lesson.startAt,
+          startAt: new Date(date).toISOString(),
+        });
+      else if (action === "cancel") await scheduleApi.cancelLesson(lesson);
+      else await scheduleApi.completeLesson(lesson.id);
     },
-  });
-
-  const cancelLesson = useMutation({
-    mutationFn: (id: string) => scheduleApi.cancelLesson(id),
-    onSuccess: () => {
-      for (const key of ["teacher-lessons", "notifications", "finance", "admin-ledger", "admin-overview"])
+    onSuccess: async () => {
+      if (!change) return;
+      const dest = change.action === "move" ? new Date(date) : new Date(change.lesson.startAt);
+      setDestination(dest);
+      setNotice(
+        change.action === "move"
+          ? `Урок перенесён на ${dest.toLocaleString("ru-RU")}`
+          : change.action === "cancel"
+            ? "Урок отменён. Начислений за него нет."
+            : "Урок отмечен проведённым.",
+      );
+      dialog.current?.close();
+      for (const key of [
+        "notifications",
+        "finance",
+        "stats",
+        "admin-ledger",
+        "admin-overview",
+        "admin-teachers",
+        "admin-students",
+        "admin-teacher",
+        "admin-student",
+        "admin-signals",
+      ])
         void queryClient.invalidateQueries({ queryKey: [key] });
+      await queryClient.invalidateQueries({ queryKey: ["teacher-lessons"] });
     },
+    onError: () => queryClient.invalidateQueries({ queryKey: ["teacher-lessons"] }),
   });
+  const edit: EditLesson = (lesson, action, target) => {
+    if (save.isPending) return;
+    const dest = new Date(lesson.startAt);
+    if (target) dest.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
+    else if (dest <= new Date())
+      dest.setFullYear(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1);
+    setDate(toDateTimeInput(dest));
+    setChange({ lesson, action });
+    setNotice("");
+    save.reset();
+    dialog.current?.showModal();
+  };
 
   return (
     <div>
@@ -55,14 +103,96 @@ export default function TeacherSchedulePage() {
         }
       />
       <div className="px-4 md:px-10 pb-10">
-        <Failure error={cancelLesson.error ?? completeLesson.error} />
+        <p className="mb-4 text-sm text-text-muted">
+          После окончания по расписанию урок закроется автоматически. Если планы изменились, выберите занятие
+          в календаре.
+        </p>
+        {notice && (
+          <p className="mb-4 text-sm text-primary" role="status">
+            {notice}
+          </p>
+        )}
+        <dialog
+          ref={dialog}
+          aria-labelledby="change-title"
+          onCancel={(e) => {
+            if (save.isPending) e.preventDefault();
+          }}
+          className="m-auto w-[min(92vw,430px)] rounded-3xl bg-surface text-foreground p-5 backdrop:bg-black/50"
+        >
+          {change && (
+            <form
+              className="space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!save.isPending) save.mutate();
+              }}
+            >
+              <h2 id="change-title" className="font-display font-bold text-xl">
+                {change.action === "move"
+                  ? "Разовый перенос"
+                  : change.action === "cancel"
+                    ? "Отменить занятие?"
+                    : "Подтвердить проведение?"}
+              </h2>
+              <p>
+                {change.lesson.link?.student?.fullName} ·{" "}
+                {new Date(change.lesson.startAt).toLocaleString("ru-RU")}
+              </p>
+              {change.action === "move" && (
+                <label className="block text-sm">
+                  Новая дата и время
+                  <input
+                    required
+                    type="datetime-local"
+                    value={date}
+                    min={toDateTimeInput(new Date())}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="mt-1 p-3 bg-surface-muted w-full min-w-0 rounded-xl"
+                    disabled={save.isPending}
+                  />
+                </label>
+              )}
+              <p className="text-sm text-text-muted">
+                {change.action === "move"
+                  ? "Длительность и остальные даты серии сохранятся. Начисление будет только после урока в новое время."
+                  : change.action === "cancel"
+                    ? "Отменится только этот урок. Его стоимость и заработок преподавателя исключим из расчётов."
+                    : "Занятие войдёт в финансовый отчёт."}
+              </p>
+              <Failure error={save.error} />
+              <div className="flex flex-wrap gap-3">
+                <button
+                  disabled={
+                    save.isPending ||
+                    (change.action === "move" && date === toDateTimeInput(new Date(change.lesson.startAt)))
+                  }
+                  className="quick-action"
+                >
+                  {save.isPending
+                    ? "Сохраняем…"
+                    : change.action === "move"
+                      ? "Подтвердить перенос"
+                      : change.action === "cancel"
+                        ? "Отменить урок"
+                        : "Подтвердить"}
+                </button>
+                <button type="button" disabled={save.isPending} onClick={() => dialog.current?.close()}>
+                  Назад
+                </button>
+              </div>
+            </form>
+          )}
+        </dialog>
 
         <div className="grid lg:grid-cols-[360px_1fr] gap-6 items-start [&>*]:min-w-0">
           {isError ? (
             <Retry retry={refetch} />
           ) : (
             <LessonCalendar
-              canMove
+              key={destination?.toISOString()}
+              initialDate={destination}
+              edit={edit}
               lessons={lessons ?? []}
               renderLessonLabel={(l) => `${l.subject ?? "Занятие"} — ${l.link?.student?.fullName ?? ""}`}
             />
@@ -72,11 +202,7 @@ export default function TeacherSchedulePage() {
             <h3 className="font-display font-semibold">Ближайшая неделя</h3>
             <p className="mt-0.5 mb-3 text-xs text-text-muted">Занятия дальше недели — в календаре.</p>
             {isLoading && <p className="text-sm text-text-muted">Загружаем…</p>}
-            <GroupedLessons
-              lessons={lessons ?? []}
-              onComplete={(id) => completeLesson.mutate(id)}
-              onCancel={(id) => cancelLesson.mutate(id)}
-            />
+            <GroupedLessons lessons={lessons ?? []} edit={edit} />
           </div>
         </div>
       </div>
@@ -85,15 +211,7 @@ export default function TeacherSchedulePage() {
 }
 
 /** Занятия, сгруппированные по дням: сегодня/завтра отдельными блоками */
-function GroupedLessons({
-  lessons,
-  onComplete,
-  onCancel,
-}: {
-  lessons: Lesson[];
-  onComplete: (id: string) => void;
-  onCancel: (id: string) => void;
-}) {
+function GroupedLessons({ lessons, edit }: { lessons: Lesson[]; edit: EditLesson }) {
   // Окно списка — ближайшая неделя. Постоянное расписание раскладывает занятия
   // на 8 недель вперёд, и показывать их все в плоском списке бессмысленно:
   // за дальние даты отвечает календарь слева.
@@ -178,13 +296,13 @@ function GroupedLessons({
                       })}
                     </p>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium truncate">
+                  <div className="min-w-[140px] flex-1">
+                    <p className="font-medium [overflow-wrap:anywhere]">
                       {lesson.subject ?? "Занятие"}
                       <span className="text-text-muted"> · {lesson.link?.student?.fullName}</span>
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-3">
-                      {lesson.meetingUrl && (
+                      {lesson.meetingUrl && lesson.status === "SCHEDULED" && (
                         <a
                           href={lesson.meetingUrl}
                           target="_blank"
@@ -215,25 +333,7 @@ function GroupedLessons({
                     </div>
                   </div>
                   <LessonStatusBadge lesson={lesson} viewer="teacher" />
-                  {lesson.status === "SCHEDULED" && (
-                    <div className="flex items-center gap-3">
-                      {/* Отметить проведённым можно только начавшееся занятие */}
-                      {lessonStarted(lesson) && (
-                        <button
-                          onClick={() => onComplete(lesson.id)}
-                          className="text-sm font-medium text-mint hover:underline"
-                        >
-                          Проведён
-                        </button>
-                      )}
-                      <button
-                        onClick={() => onCancel(lesson.id)}
-                        className="text-sm text-danger hover:underline"
-                      >
-                        Отменить
-                      </button>
-                    </div>
-                  )}
+                  <LessonActions lesson={lesson} edit={edit} />
                 </div>
               ))}
             </div>

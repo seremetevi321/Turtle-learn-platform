@@ -78,6 +78,7 @@ test("Основные разделы и быстрое создание дос�
       entries.elements.map((item) => [field(item, "href")?.text, field(field(item, "create"), "href")?.text]),
     );
   }
+  assert.ok(menu("student").has("/student/parent"));
   const teacher = menu("teacher");
   for (const section of ["homework", "special-work", "trainings", "schedule", "videos"]) {
     assert.equal(teacher.get("/teacher/" + section), "/teacher/" + section + "/new");

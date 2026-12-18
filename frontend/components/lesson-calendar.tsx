@@ -1,9 +1,6 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toDateTimeInput } from "@/lib/dates";
-import { scheduleApi } from "@/lib/endpoints";
-import { apiError } from "@/lib/bank";
+import { LessonActions, LessonStatusBadge, editable, type EditLesson } from "./lesson-status";
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Lesson } from "@/lib/types";
@@ -26,41 +23,19 @@ function sameDay(a: Date, b: Date) {
  */
 export function LessonCalendar({
   lessons,
-  canMove = false,
+  edit,
+  initialDate,
   renderLessonLabel,
 }: {
-  canMove?: boolean;
+  edit?: EditLesson;
+  initialDate?: Date;
   lessons: Lesson[];
   renderLessonLabel: (lesson: Lesson) => string;
 }) {
   const today = new Date();
-  const [cursor, setCursor] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
-  const [selected, setSelected] = useState<Date>(today);
+  const [cursor, setCursor] = useState(initialDate ?? today);
+  const [selected, setSelected] = useState<Date>(initialDate ?? today);
 
-  const [moving, setMoving] = useState<Lesson | null>(null);
-  const [date, setDate] = useState("");
-  const cache = useQueryClient();
-  const move = useMutation({
-    mutationFn: scheduleApi.moveLesson,
-    onSuccess: async (_, data) => {
-      const dest = new Date(data.startAt);
-      setCursor(new Date(dest.getFullYear(), dest.getMonth(), 1));
-      setSelected(dest);
-      setMoving(null);
-      void cache.invalidateQueries({ queryKey: ["notifications"] });
-      await cache.invalidateQueries({ queryKey: ["teacher-lessons"] });
-    },
-    onError: () => cache.invalidateQueries({ queryKey: ["teacher-lessons"] }),
-  });
-  function prepare(lesson: Lesson, target?: Date) {
-    if (!canMove || move.isPending || lesson.status !== "SCHEDULED" || new Date(lesson.startAt) <= new Date())
-      return;
-    const dest = new Date(lesson.startAt);
-    if (target) dest.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
-    move.reset();
-    setMoving(lesson);
-    setDate(toDateTimeInput(dest));
-  }
   const { cells, monthLabel } = useMemo(() => {
     const firstOfMonth = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const shift = (firstOfMonth.getDay() + 6) % 7; // понедельник = 0
@@ -148,14 +123,13 @@ export function LessonCalendar({
               aria-pressed={isSelected}
               aria-label={d.toLocaleDateString("ru-RU", { dateStyle: "long" }) + ", занятий " + items.length}
               onDragOver={(e) => {
-                if (canMove && e.dataTransfer.types.includes("application/x-turtle-lesson"))
-                  e.preventDefault();
+                if (edit && e.dataTransfer.types.includes("application/x-turtle-lesson")) e.preventDefault();
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 const id = e.dataTransfer.getData("application/x-turtle-lesson");
                 const l = lessons.find((x) => x.id === id);
-                if (l) prepare(l, d);
+                if (l && editable(l)) edit?.(l, "move", d);
               }}
               onClick={() => setSelected(d)}
               className={`min-h-10 min-w-0 w-full sm:aspect-square rounded-xl p-1 flex flex-col items-center justify-start gap-0.5 text-sm transition-colors ${
@@ -198,88 +172,28 @@ export function LessonCalendar({
           {selectedLessons.map((lesson) => (
             <li
               key={lesson.id}
-              draggable={canMove && lesson.status === "SCHEDULED" && new Date(lesson.startAt) > today}
+              draggable={!!edit && editable(lesson)}
               onDragStart={(e) => e.dataTransfer.setData("application/x-turtle-lesson", lesson.id)}
-              className="flex items-center gap-2 text-sm [&[draggable=true]]:cursor-grab"
+              className="py-2 border-b border-border-subtle text-sm [&[draggable=true]]:cursor-grab space-y-1"
             >
-              <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[lesson.status]}`} />
-              <span className="font-medium">
-                {new Date(lesson.startAt).toLocaleTimeString("ru-RU", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </span>
-              <span className="truncate text-foreground/80">{renderLessonLabel(lesson)}</span>
-              {canMove && lesson.status === "SCHEDULED" && new Date(lesson.startAt) > today && (
-                <button
-                  type="button"
-                  className="tool-button ml-auto text-primary"
-                  disabled={move.isPending}
-                  onClick={() => prepare(lesson)}
-                >
-                  Перенести
-                </button>
-              )}
+              <p className="break-words">
+                <b>
+                  {new Date(lesson.startAt).toLocaleTimeString("ru-RU", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </b>{" "}
+                · {renderLessonLabel(lesson)}
+              </p>
+              <LessonStatusBadge lesson={lesson} viewer={edit ? "teacher" : "student"} />
+              {edit && <LessonActions lesson={lesson} edit={edit} />}
             </li>
           ))}
           {selectedLessons.length === 0 && <p className="text-sm text-text-muted">Занятий нет.</p>}
         </ul>
-        {canMove && selectedLessons.some((l) => l.status === "SCHEDULED" && new Date(l.startAt) > today) && (
+        {edit && selectedLessons.some(editable) && (
           <p className="hidden lg:block mt-2 text-xs text-text-muted">
-            Можно перетащить урок на дату в календаре и подтвердить время.
-          </p>
-        )}
-        {moving && (
-          <form
-            className="tile p-3 mt-3 space-y-3 text-sm"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!move.isPending && date)
-                move.mutate({
-                  id: moving.id,
-                  previousStart: moving.startAt,
-                  startAt: new Date(date).toISOString(),
-                });
-            }}
-          >
-            <b>{renderLessonLabel(moving)}</b>
-            <p>
-              Переносим только урок {new Date(moving.startAt).toLocaleString("ru-RU")}. Длительность
-              сохранится.
-            </p>
-            <label className="block">
-              Новая дата и время
-              <input
-                required
-                disabled={move.isPending}
-                className="block w-full min-w-0 p-2 rounded-xl bg-surface"
-                type="datetime-local"
-                value={date}
-                min={toDateTimeInput(today)}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </label>
-            {move.isError && (
-              <p role="alert" className="text-danger">
-                {apiError(move.error, "Не удалось перенести занятие")}
-              </p>
-            )}
-            <div className="flex gap-2 flex-wrap">
-              <button
-                disabled={move.isPending || !date || toDateTimeInput(new Date(moving.startAt)) === date}
-                className="quick-action"
-              >
-                {move.isPending ? "Переносим…" : "Подтвердить перенос"}
-              </button>
-              <button type="button" disabled={move.isPending} onClick={() => setMoving(null)}>
-                Отмена
-              </button>
-            </div>
-          </form>
-        )}
-        {move.isSuccess && !moving && (
-          <p role="status" className="text-sm mt-2">
-            Урок перенесён на {new Date(move.variables.startAt).toLocaleString("ru-RU")}
+            Можно перетащить урок на дату и подтвердить разовый перенос.
           </p>
         )}
       </div>

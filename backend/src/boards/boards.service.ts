@@ -81,7 +81,7 @@ export class BoardsService {
       });
       if (again) return again;
       return tx.board.create({
-        data: { linkId, title: 'Тетрадь', isMain: true },
+        data: { linkId, title: 'Тетрадь', isMain: true, paper: 'grid' },
         select: { id: true },
       });
     });

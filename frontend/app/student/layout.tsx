@@ -21,6 +21,7 @@ import { useRequireRole } from "@/lib/use-require-role";
 const navItems: NavItem[] = [
   { href: "/student/dashboard", label: "Главная", icon: Home },
   { href: "/student/schedule", label: "Расписание", short: "Календарь", icon: Calendar },
+  { href: "/student/boards", label: "Доски", icon: Presentation },
   { href: "/student/homework", label: "Домашние задания", short: "Домашки", icon: BookOpen },
   { href: "/student/trainings", label: "Тренировки", icon: ListChecks },
   {
@@ -30,7 +31,6 @@ const navItems: NavItem[] = [
     icon: GraduationCap,
   },
   { href: "/student/chats", label: "Сообщения", short: "Чаты", icon: MessageCircle },
-  { href: "/student/boards", label: "Доски", icon: Presentation },
   { href: "/student/goals", label: "Цели и прогресс", icon: Target },
   { href: "/student/library", label: "Материалы", icon: FolderOpen },
   { href: "/student/videos", label: "Видео-разборы", icon: PlayCircle },

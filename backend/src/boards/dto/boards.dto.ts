@@ -38,6 +38,12 @@ export class BoardRoomDto {
   boardId: string;
 }
 
+const formats = ['plain', 'grid', 'large', 'ruled'] as const;
+export class BoardPaperDto extends BoardRoomDto {
+  @IsIn(formats)
+  paper: (typeof formats)[number];
+}
+
 export class BoardFileDto {
   @IsString()
   @MaxLength(64)

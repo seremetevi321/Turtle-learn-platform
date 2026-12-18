@@ -79,7 +79,7 @@ export function CabinetShell({
     ? []
     : [
         { label: "Задания", pages: ["homework", "trainings", "special-work", "bank"] },
-        { label: "Библиотека", pages: ["library", "videos", "boards"] },
+        { label: "Библиотека", pages: ["library", "videos"] },
         { label: "Прогресс", pages: ["goals", "achievements"] },
       ].map((section) => ({
         ...section,

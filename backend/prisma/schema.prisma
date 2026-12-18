@@ -828,6 +828,9 @@ model Board {
   title     String
   /// Постоянная «тетрадь» пары — открывается по умолчанию, её нельзя удалить
   isMain    Boolean            @default(false)
+  /// Общий фон доски хранится отдельно от рисунков и истории правок.
+  paper         String @default("plain")
+  paperRevision Int    @default(0)
   elements  Json               @default("[]")
   /// fileId → { url, mimeType }
   files     Json               @default("{}")

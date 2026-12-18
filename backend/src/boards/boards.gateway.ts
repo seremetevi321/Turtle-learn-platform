@@ -22,7 +22,12 @@ import { signUploadUrl } from '../uploads/signed-url';
 import { BoardsService } from './boards.service';
 import { BoardSyncService } from './board-sync.service';
 import { MAX_ELEMENTS_PER_UPDATE } from './board-elements';
-import { BoardCursorDto, BoardFileDto, BoardRoomDto } from './dto/boards.dto';
+import {
+  BoardPaperDto,
+  BoardCursorDto,
+  BoardFileDto,
+  BoardRoomDto,
+} from './dto/boards.dto';
 
 interface BoardSocketData extends AuthedSocketData {
   name?: string;
@@ -151,9 +156,14 @@ export class BoardsGateway implements OnGatewayInit, OnGatewayDisconnect {
     // Сцена отдаётся уже после входа в комнату: правки, сделанные позже,
     // придут событиями, и ничего не потеряется между загрузкой и входом
     const scene = await this.sync.snapshot(dto.boardId);
+    const paper = await this.prisma.board.findUniqueOrThrow({
+      where: { id: dto.boardId },
+      select: { paper: true, paperRevision: true },
+    });
     return {
       ok: true,
       readOnly,
+      ...paper,
       elements: scene.elements,
       files: Object.entries(scene.files).map(([id, f]) => ({
         id,
@@ -235,6 +245,23 @@ export class BoardsGateway implements OnGatewayInit, OnGatewayDisconnect {
       socket.to(room(boardId)).emit('board:update', { elements: accepted });
     }
     return { ok: true };
+  }
+
+  @SubscribeMessage('board:paper')
+  @UsePipes(WS_VALIDATION)
+  async setPaper(
+    @ConnectedSocket() socket: BoardSocket,
+    @MessageBody() dto: BoardPaperDto,
+  ) {
+    await this.assertCanEdit(socket, dto.boardId);
+    if (!this.allowUpdate(socket)) throw new WsException('Слишком часто');
+    const changed = await this.prisma.board.update({
+      where: { id: dto.boardId, link: { status: 'ACTIVE' } },
+      data: { paper: dto.paper, paperRevision: { increment: 1 } },
+      select: { id: true, paper: true, paperRevision: true },
+    });
+    socket.to(room(dto.boardId)).emit('board:paper', changed);
+    return { ok: true, ...changed };
   }
 
   @SubscribeMessage('board:cursor')

@@ -1,6 +1,10 @@
 "use client";
 
 import "@excalidraw/excalidraw/index.css";
+import "./lesson-paper.css";
+import { createPortal } from "react-dom";
+import { FitBoard, LessonTools, usePaper, useShiftLine } from "./lesson-paper";
+import type { BoardPaper } from "@/lib/board";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CaptureUpdateAction,
@@ -52,11 +56,15 @@ async function toDataURL(url: string): Promise<string> {
 
 export default function WhiteboardCanvas({
   boardId,
+  tools,
+  online,
   readOnly,
   dark,
   onStatus,
 }: {
   boardId: string;
+  tools: HTMLDivElement | null;
+  online: boolean;
   readOnly: boolean;
   dark: boolean;
   onStatus?: (status: BoardStatus) => void;
@@ -64,6 +72,14 @@ export default function WhiteboardCanvas({
   const [initial, setInitial] = useState<{ elements: Element[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const [paperState, setPaperState] = useState<BoardPaper>({ paper: "plain", paperRevision: -1 });
+  const applyPaper = useCallback(({ paper, paperRevision }: BoardPaper) => {
+    setPaperState((prev) => (paperRevision > prev.paperRevision ? { paper, paperRevision } : prev));
+  }, []);
+  const { paper } = paperState;
+  usePaper(api, root, paper);
+  useShiftLine(api, root, readOnly);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   /** Версия каждого элемента, которую сервер уже знает (наша или чужая) */
   const synced = useRef(new Map<string, number>());
@@ -176,6 +192,7 @@ export default function WhiteboardCanvas({
       try {
         const scene = await boardEmit<BoardJoin>("board:join", { boardId });
         if (cancelled) return;
+        applyPaper(scene);
         onStatusRef.current?.("online");
         const elements = restoreElements(scene.elements as Element[], null).sort(byIndex) as Element[];
         if (first) {
@@ -194,6 +211,9 @@ export default function WhiteboardCanvas({
       }
     };
 
+    const onPaper = (data: BoardPaper & { id: string }) => {
+      if (data.id === boardId) applyPaper(data);
+    };
     const onUpdate = ({ elements }: { elements: unknown[] }) => applyRemote(elements);
     const onFile = (file: BoardFileRef) => void addRemoteFiles([file]);
     const onCursor = (c: RemoteCursor) => {
@@ -213,6 +233,7 @@ export default function WhiteboardCanvas({
 
     socket.on("connect", join);
     socket.on("disconnect", onDisconnect);
+    socket.on("board:paper", onPaper);
     socket.on("board:update", onUpdate);
     socket.on("board:file", onFile);
     socket.on("board:cursor", onCursor);
@@ -237,6 +258,7 @@ export default function WhiteboardCanvas({
       clearInterval(idle);
       socket.off("connect", join);
       socket.off("disconnect", onDisconnect);
+      socket.off("board:paper", onPaper);
       socket.off("board:update", onUpdate);
       socket.off("board:file", onFile);
       socket.off("board:cursor", onCursor);
@@ -247,7 +269,16 @@ export default function WhiteboardCanvas({
       }
       void boardEmit("board:leave", { boardId }).catch(() => undefined);
     };
-  }, [boardId, applyRemote, addRemoteFiles, rememberSynced, renderCollaborators, scheduleFlush, flush]);
+  }, [
+    boardId,
+    applyPaper,
+    applyRemote,
+    addRemoteFiles,
+    rememberSynced,
+    renderCollaborators,
+    scheduleFlush,
+    flush,
+  ]);
 
   // Картинки, пришедшие раньше, чем доска отрисовалась
   useEffect(() => {
@@ -305,7 +336,12 @@ export default function WhiteboardCanvas({
       const now = Date.now();
       if (now - lastCursorAt.current < CURSOR_EVERY_MS) return;
       lastCursorAt.current = now;
-      getBoardSocket().volatile.emit("board:cursor", { boardId, x: pointer.x, y: pointer.y, tool: pointer.tool });
+      getBoardSocket().volatile.emit("board:cursor", {
+        boardId,
+        x: pointer.x,
+        y: pointer.y,
+        tool: pointer.tool,
+      });
     },
     [boardId],
   );
@@ -318,34 +354,60 @@ export default function WhiteboardCanvas({
   }
 
   return (
-    <Excalidraw
-      excalidrawAPI={setApi}
-      initialData={{
-        elements: initial.elements,
-        appState: {
-          // Nunito — с кириллицей; рукописные шрифты Excalidraw её не знают
-          currentItemFontFamily: FONT_FAMILY.Nunito,
-        },
-        scrollToContent: true,
-      }}
-      onChange={onChange}
-      onPointerUpdate={onPointerUpdate}
-      isCollaborating
-      viewModeEnabled={readOnly}
-      theme={dark ? "dark" : "light"}
-      langCode="ru-RU"
-      aiEnabled={false}
-      validateEmbeddable={false}
-      UIOptions={{
-        canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false, export: false },
-      }}
-    >
-      <MainMenu>
-        <MainMenu.DefaultItems.SaveAsImage />
-        {!readOnly && <MainMenu.DefaultItems.ClearCanvas />}
-        <MainMenu.DefaultItems.ChangeCanvasBackground />
-        <MainMenu.DefaultItems.Help />
-      </MainMenu>
-    </Excalidraw>
+    <div className="lesson-board h-full" data-paper={paper} ref={root}>
+      {tools &&
+        api &&
+        createPortal(
+          <div className="flex items-center gap-0.5 sm:gap-2">
+            {!readOnly && (
+              <LessonTools api={api} boardId={boardId} paper={paper} onPaper={applyPaper} online={online} />
+            )}
+            <FitBoard api={api} />
+          </div>,
+          tools,
+        )}
+      <Excalidraw
+        gridModeEnabled={paper === "plain" ? undefined : false}
+        excalidrawAPI={setApi}
+        initialData={{
+          elements: initial.elements,
+          appState: {
+            // Nunito — с кириллицей; рукописные шрифты Excalidraw её не знают
+            currentItemFontFamily: FONT_FAMILY.Nunito,
+            currentItemRoughness: 0,
+            viewBackgroundColor: paper === "plain" ? "#ffffff" : "transparent",
+            ...(!readOnly && !initial.elements.length
+              ? {
+                  activeTool: {
+                    type: "freedraw" as const,
+                    locked: false,
+                    lastActiveTool: null,
+                    customType: null,
+                  },
+                }
+              : {}),
+          },
+          scrollToContent: true,
+        }}
+        onChange={onChange}
+        onPointerUpdate={onPointerUpdate}
+        isCollaborating
+        viewModeEnabled={readOnly}
+        theme={dark ? "dark" : "light"}
+        langCode="ru-RU"
+        aiEnabled={false}
+        validateEmbeddable={false}
+        UIOptions={{
+          canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false, export: false },
+        }}
+      >
+        <MainMenu>
+          <MainMenu.DefaultItems.SaveAsImage />
+          {!readOnly && <MainMenu.DefaultItems.ClearCanvas />}
+          {paper === "plain" && <MainMenu.DefaultItems.ChangeCanvasBackground />}
+          <MainMenu.DefaultItems.Help />
+        </MainMenu>
+      </Excalidraw>
+    </div>
   );
 }

@@ -108,9 +108,32 @@ describe('Чат и доска в реальном времени', () => {
       'board:join',
       { boardId },
     );
-    expect(joined).toMatchObject({ ok: true, elements: [] });
+    expect(joined).toMatchObject({
+      ok: true,
+      elements: [],
+      paper: 'grid',
+      paperRevision: 0,
+    });
+    expect(
+      await emitAck(studentSocket, 'board:paper', { boardId, paper: 'large' }),
+    ).toMatchObject({ ok: false });
     await emitAck(studentSocket, 'board:join', { boardId });
 
+    expect(
+      await emitAck(teacherSocket, 'board:paper', {
+        boardId,
+        paper: 'invalid',
+      }),
+    ).toMatchObject({ ok: false });
+    const paper = nextEvent(studentSocket, 'board:paper');
+    expect(
+      await emitAck(teacherSocket, 'board:paper', { boardId, paper: 'ruled' }),
+    ).toMatchObject({ ok: true, paperRevision: 1 });
+    expect(await paper).toMatchObject({
+      id: boardId,
+      paper: 'ruled',
+      paperRevision: 1,
+    });
     const element = {
       id: 'rect-1',
       type: 'rectangle',
@@ -155,6 +178,11 @@ describe('Чат и доска в реальном времени', () => {
     const saved = await h.prisma.board.findUniqueOrThrow({
       where: { id: boardId },
     });
+    expect(saved.paper).toBe('ruled');
+    expect(
+      await emitAck(studentSocket, 'board:join', { boardId }),
+    ).toMatchObject({ paper: 'ruled', paperRevision: 1 });
+    await emitAck(studentSocket, 'board:leave', { boardId });
     expect(saved.elements).toEqual([
       expect.objectContaining({ id: 'rect-1', x: 10, version: 3 }),
     ]);

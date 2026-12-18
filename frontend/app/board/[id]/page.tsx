@@ -38,6 +38,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const { isDark } = useTheme();
+  const [tools, setTools] = useState<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<BoardStatus>("connecting");
   const allowed = user?.role === "TEACHER" || user?.role === "STUDENT";
 
@@ -60,7 +61,7 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
 
   return (
     <div className="flex h-dvh flex-col bg-background">
-      <header className="flex min-w-0 items-center gap-3 border-b border-border-subtle bg-surface px-3 py-2 sm:px-4">
+      <header className="flex min-w-0 items-center gap-1 sm:gap-3 border-b border-border-subtle bg-surface px-3 py-2 sm:px-4">
         <Link
           href={back}
           aria-label="Все доски"
@@ -71,10 +72,13 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-[15px] font-semibold leading-tight">
             {board ? board.title : "Доска"}
-            {board?.readOnly && <span className="ml-2 text-xs font-normal text-text-muted">только просмотр</span>}
+            {board?.readOnly && (
+              <span className="ml-2 text-xs font-normal text-text-muted">только просмотр</span>
+            )}
           </p>
           {board?.partnerName && <p className="truncate text-xs text-text-muted">{board.partnerName}</p>}
         </div>
+        <div ref={setTools} className="shrink-0" />
         <span className="flex shrink-0 items-center gap-1.5 text-xs text-text-muted" aria-live="polite">
           <span className={`h-2 w-2 rounded-full ${STATUS[status].dot}`} />
           <span className="hidden sm:inline">{STATUS[status].label}</span>
@@ -87,7 +91,15 @@ export default function BoardPage({ params }: { params: Promise<{ id: string }> 
           </p>
         ) : board ? (
           <div className="absolute inset-0">
-            <WhiteboardCanvas boardId={board.id} readOnly={board.readOnly} dark={isDark} onStatus={setStatus} />
+            <WhiteboardCanvas
+              key={board.id}
+              tools={tools}
+              online={status === "online"}
+              boardId={board.id}
+              readOnly={board.readOnly}
+              dark={isDark}
+              onStatus={setStatus}
+            />
           </div>
         ) : (
           <p className="grid h-full place-items-center text-sm text-text-muted">Загружаем доску…</p>

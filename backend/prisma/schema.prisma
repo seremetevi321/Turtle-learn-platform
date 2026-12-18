@@ -831,6 +831,10 @@ model Board {
   /// Общий фон доски хранится отдельно от рисунков и истории правок.
   paper         String @default("plain")
   paperRevision Int    @default(0)
+  /// null означает автоматический выбор по теме или яркости фона
+  backgroundColor String?
+  gridColor       String?
+  gridOpacity     Int @default(21)
   elements  Json               @default("[]")
   /// fileId → { url, mimeType }
   files     Json               @default("{}")

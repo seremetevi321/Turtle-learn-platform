@@ -1,5 +1,9 @@
 import {
   IsIn,
+  IsInt,
+  Max,
+  Min,
+  ValidateIf,
   IsNumber,
   IsOptional,
   IsString,
@@ -42,6 +46,26 @@ const formats = ['plain', 'grid', 'large', 'ruled'] as const;
 export class BoardPaperDto extends BoardRoomDto {
   @IsIn(formats)
   paper: (typeof formats)[number];
+
+  @IsOptional()
+  @Matches(/^#[a-f0-9]{6}$/i)
+  backgroundColor?: string | null;
+
+  @IsOptional()
+  @Matches(/^#[a-f0-9]{6}$/i)
+  gridColor?: string | null;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  gridOpacity?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(2147483646)
+  expectedRevision?: number;
 }
 
 export class BoardFileDto {

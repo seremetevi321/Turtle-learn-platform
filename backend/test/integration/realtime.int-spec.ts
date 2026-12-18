@@ -113,6 +113,9 @@ describe('Чат и доска в реальном времени', () => {
       elements: [],
       paper: 'grid',
       paperRevision: 0,
+      backgroundColor: null,
+      gridColor: null,
+      gridOpacity: 21,
     });
     expect(
       await emitAck(studentSocket, 'board:paper', { boardId, paper: 'large' }),
@@ -125,14 +128,54 @@ describe('Чат и доска в реальном времени', () => {
         paper: 'invalid',
       }),
     ).toMatchObject({ ok: false });
+    for (const invalid of [
+      { backgroundColor: 'url(example)' },
+      { gridColor: '#abcd' },
+      { gridOpacity: null },
+      { gridOpacity: 101 },
+      { gridOpacity: -1 },
+      { gridOpacity: 1.5 },
+      { expectedRevision: -1 },
+    ]) {
+      expect(
+        await emitAck(teacherSocket, 'board:paper', {
+          boardId,
+          paper: 'grid',
+          ...invalid,
+        }),
+      ).toMatchObject({ ok: false });
+    }
+    const colors = {
+      backgroundColor: '#164637',
+      gridColor: '#eeeeee',
+      gridOpacity: 0,
+    };
     const paper = nextEvent(studentSocket, 'board:paper');
     expect(
-      await emitAck(teacherSocket, 'board:paper', { boardId, paper: 'ruled' }),
+      await emitAck(teacherSocket, 'board:paper', {
+        boardId,
+        paper: 'ruled',
+        ...colors,
+        expectedRevision: 0,
+      }),
     ).toMatchObject({ ok: true, paperRevision: 1 });
     expect(await paper).toMatchObject({
       id: boardId,
       paper: 'ruled',
       paperRevision: 1,
+      ...colors,
+    });
+    expect(
+      await emitAck(studentSocket, 'board:paper', {
+        boardId,
+        paper: 'plain',
+        expectedRevision: 0,
+      }),
+    ).toMatchObject({
+      conflict: true,
+      paper: 'ruled',
+      paperRevision: 1,
+      ...colors,
     });
     const element = {
       id: 'rect-1',
@@ -181,7 +224,20 @@ describe('Чат и доска в реальном времени', () => {
     expect(saved.paper).toBe('ruled');
     expect(
       await emitAck(studentSocket, 'board:join', { boardId }),
-    ).toMatchObject({ paper: 'ruled', paperRevision: 1 });
+    ).toMatchObject({ paper: 'ruled', paperRevision: 1, ...colors });
+    // Старый клиент меняет только формат, сохраняя выбранные цвета.
+    expect(
+      await emitAck(studentSocket, 'board:paper', { boardId, paper: 'large' }),
+    ).toMatchObject({ paperRevision: 2, ...colors });
+    const reset = { backgroundColor: null, gridColor: null, gridOpacity: 100 };
+    expect(
+      await emitAck(studentSocket, 'board:paper', {
+        boardId,
+        paper: 'grid',
+        ...reset,
+        expectedRevision: 2,
+      }),
+    ).toMatchObject({ paperRevision: 3, ...reset });
     await emitAck(studentSocket, 'board:leave', { boardId });
     expect(saved.elements).toEqual([
       expect.objectContaining({ id: 'rect-1', x: 10, version: 3 }),

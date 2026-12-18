@@ -11,7 +11,7 @@ import {
   WebSocketServer,
   WsException,
 } from '@nestjs/websockets';
-import { Role, TeacherStatus } from '@prisma/client';
+import { Prisma, Role, TeacherStatus } from '@prisma/client';
 import type { Namespace, Socket } from 'socket.io';
 import { AccessService } from '../common/access.service';
 import { UploadOwnershipService } from '../common/upload-ownership.service';
@@ -39,6 +39,14 @@ interface BoardSocketData extends AuthedSocketData {
 }
 
 type BoardSocket = Socket<any, any, any, BoardSocketData>;
+
+const paperSelect = {
+  paper: true,
+  paperRevision: true,
+  backgroundColor: true,
+  gridColor: true,
+  gridOpacity: true,
+} as const;
 
 const WS_VALIDATION = new ValidationPipe({
   whitelist: true,
@@ -158,7 +166,7 @@ export class BoardsGateway implements OnGatewayInit, OnGatewayDisconnect {
     const scene = await this.sync.snapshot(dto.boardId);
     const paper = await this.prisma.board.findUniqueOrThrow({
       where: { id: dto.boardId },
-      select: { paper: true, paperRevision: true },
+      select: paperSelect,
     });
     return {
       ok: true,
@@ -255,13 +263,34 @@ export class BoardsGateway implements OnGatewayInit, OnGatewayDisconnect {
   ) {
     await this.assertCanEdit(socket, dto.boardId);
     if (!this.allowUpdate(socket)) throw new WsException('Слишком часто');
-    const changed = await this.prisma.board.update({
-      where: { id: dto.boardId, link: { status: 'ACTIVE' } },
-      data: { paper: dto.paper, paperRevision: { increment: 1 } },
-      select: { id: true, paper: true, paperRevision: true },
-    });
-    socket.to(room(dto.boardId)).emit('board:paper', changed);
-    return { ok: true, ...changed };
+    const where = { id: dto.boardId, link: { status: 'ACTIVE' as const } };
+    try {
+      const changed = await this.prisma.board.update({
+        where: { ...where, paperRevision: dto.expectedRevision },
+        data: {
+          paper: dto.paper,
+          backgroundColor: dto.backgroundColor,
+          gridColor: dto.gridColor,
+          gridOpacity: dto.gridOpacity,
+          paperRevision: { increment: 1 },
+        },
+        select: { id: true, ...paperSelect },
+      });
+      socket.to(room(dto.boardId)).emit('board:paper', changed);
+      return { ok: true, ...changed };
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2025'
+      )
+        throw error;
+      const current = await this.prisma.board.findUnique({
+        where,
+        select: paperSelect,
+      });
+      if (!current) throw new WsException('Доска недоступна для изменений');
+      return { ok: true, conflict: true, ...current };
+    }
   }
 
   @SubscribeMessage('board:cursor')

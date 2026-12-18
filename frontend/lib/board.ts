@@ -27,9 +27,13 @@ export interface BoardFileRef {
   mimeType: string;
 }
 
-/** Ответ на вход в доску: права и сама сцена */
-export interface BoardPaper {
+export interface PaperStyle {
   paper: "plain" | "grid" | "large" | "ruled";
+  backgroundColor: string | null;
+  gridColor: string | null;
+  gridOpacity: number;
+}
+export interface BoardPaper extends PaperStyle {
   paperRevision: number;
 }
 export interface BoardJoin extends BoardPaper {

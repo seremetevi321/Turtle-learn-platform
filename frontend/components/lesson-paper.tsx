@@ -1,18 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Grid2x2, Grid3x3, AlignJustify, Scan, Square, PenLine, Ruler } from "lucide-react";
+import { Scan, PenLine, Ruler } from "lucide-react";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { boardEmit, type BoardPaper } from "@/lib/board";
+import type { BoardPaper } from "@/lib/board";
 
-const papers = {
-  grid: { label: "Клетка", size: 24, icon: Grid3x3 },
-  large: { label: "Крупная клетка", size: 40, icon: Grid2x2 },
-  ruled: { label: "Линейка", size: 32, icon: AlignJustify },
-  plain: { label: "Чистый лист", size: 0, icon: Square },
-};
+import { paperPalette, paperSizes, gridGeometry } from "@/lib/board-paper";
+import { PaperPicker } from "./paper-picker";
+
 type Paper = BoardPaper["paper"];
 
 // Размер и начало разметки заданы в координатах рисунка, а не окна.
@@ -22,32 +19,22 @@ export function usePaper(
   root: RefObject<HTMLDivElement | null>,
   paper: Paper,
 ) {
-  const plainColor = useRef("#ffffff");
   useEffect(() => {
     if (!api || !root.current) return;
     const node = root.current;
     const state = api.getAppState();
-    const step = papers[paper].size;
-    if (!step) {
-      if (state.viewBackgroundColor === "transparent")
-        api.updateScene({
-          appState: { viewBackgroundColor: plainColor.current },
-          captureUpdate: CaptureUpdateAction.NEVER,
-        });
-      return;
-    }
-    if (state.viewBackgroundColor !== "transparent") plainColor.current = state.viewBackgroundColor;
-    api.updateScene({
-      appState: { viewBackgroundColor: "transparent" },
-      captureUpdate: CaptureUpdateAction.NEVER,
-    });
+    const step = paperSizes[paper];
+    if (state.viewBackgroundColor !== "transparent")
+      api.updateScene({
+        appState: { viewBackgroundColor: "transparent" },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
     function align(x: number, y: number, zoom: AppState["zoom"]) {
-      let size = step;
-      if (zoom.value <= 0) return;
-      while (size * zoom.value < 9) size *= 2;
-      node.style.setProperty("--cell", size * zoom.value + "px");
-      node.style.setProperty("--left", (x % size) * zoom.value + "px");
-      node.style.setProperty("--top", (y % size) * zoom.value + "px");
+      const grid = gridGeometry(step, x, y, zoom.value);
+      if (!grid) return;
+      node.style.setProperty("--cell", grid.cell + "px");
+      node.style.setProperty("--left", grid.left + "px");
+      node.style.setProperty("--top", grid.top + "px");
     }
     align(state.scrollX, state.scrollY, state.zoom);
     const stopScroll = api.onScrollChange(align);
@@ -160,16 +147,18 @@ export function LessonTools({
   api,
   boardId,
   paper,
+  dark,
   onPaper,
   online,
 }: {
   api: ExcalidrawImperativeAPI;
   boardId: string;
-  paper: Paper;
+  paper: BoardPaper;
+  dark: boolean;
   onPaper: (value: BoardPaper) => void;
   online: boolean;
 }) {
-  const [saving, setSaving] = useState(false);
+  const darkInk = paperPalette(paper, dark).dark;
   const [active, setActive] = useState(() => api.getAppState().activeTool.type);
   const [color, setColor] = useState(() => api.getAppState().currentItemStrokeColor);
   useEffect(() => {
@@ -186,18 +175,6 @@ export function LessonTools({
       }
     });
   }, [api]);
-  const choose = async (value: Paper) => {
-    if (saving || !online || paper === value) return;
-    setSaving(true);
-    try {
-      const reply = await boardEmit<BoardPaper>("board:paper", { boardId, paper: value });
-      onPaper(reply);
-    } catch {
-      api.setToast({ message: "Не удалось сохранить разметку. Проверьте соединение и повторите." });
-    } finally {
-      setSaving(false);
-    }
-  };
   const draw = (type: "freedraw" | "line", ink?: string) => {
     api.setActiveTool({ type, locked: type === "line" });
     api.updateScene({
@@ -208,7 +185,6 @@ export function LessonTools({
       captureUpdate: CaptureUpdateAction.NEVER,
     });
   };
-  const Icon = papers[paper].icon;
   const button =
     "inline-flex items-center gap-1.5 rounded-xl h-10 px-2.5 hover:bg-surface-muted aria-pressed:bg-primary/10 aria-pressed:text-primary";
   return (
@@ -219,7 +195,7 @@ export function LessonTools({
       <div className="hidden md:flex items-center gap-0.5 mr-1">
         {(
           [
-            ["#1b1b1f", "Чёрный"],
+            ["#1b1b1f", darkInk ? "Белый" : "Чёрный"],
             ["#3454d1", "Синий"],
             ["#dc3545", "Красный"],
             ["#108354", "Зелёный"],
@@ -236,7 +212,7 @@ export function LessonTools({
           >
             <span
               className={`size-4 rounded-full border border-foreground/10 ${active === "freedraw" && color === ink ? "ring-2 ring-offset-2 ring-primary ring-offset-surface" : ""}`}
-              style={{ backgroundColor: ink }}
+              style={{ backgroundColor: ink, filter: darkInk ? "invert(93%) hue-rotate(180deg)" : undefined }}
             />
           </button>
         ))}
@@ -263,27 +239,7 @@ export function LessonTools({
         <Ruler size={18} />
         <span className="hidden lg:inline">Прямая</span>
       </button>
-      <label
-        className="relative inline-flex gap-1.5 items-center bg-surface-muted rounded-xl h-10 px-2.5 focus-within:ring-2 focus-within:ring-primary"
-        title={online ? "Общая разметка листа" : "Разметка доступна после подключения"}
-      >
-        <Icon size={17} className="text-primary" />
-        <span className="hidden sm:inline">{saving ? "Сохраняем…" : papers[paper].label}</span>
-        <ChevronDown size={14} />
-        <select
-          aria-label="Разметка листа"
-          disabled={!online || saving}
-          value={paper}
-          onChange={(e) => void choose(e.target.value as Paper)}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-wait"
-        >
-          {Object.entries(papers).map(([id, p]) => (
-            <option key={id} value={id}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      <PaperPicker boardId={boardId} paper={paper} dark={dark} online={online} onPaper={onPaper} />
     </div>
   );
 }

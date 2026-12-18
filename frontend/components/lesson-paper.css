@@ -1,13 +1,16 @@
 /* Линии лежат под штрихами и картинками, не создавая объектов в сцене.
-   Та же инверсия, что у рисунка Excalidraw, работает и для тёмной темы. */
-.lesson-board:not([data-paper="plain"]) .excalidraw__canvas.static {
-  --line-color: rgba(67, 117, 200, 0.21);
+   Фон вынесен из canvas, чтобы Excalidraw не инвертировал выбранные цвета. */
+.lesson-board .excalidraw,
+.paper-preview {
+  background-color: var(--paper-bg);
+}
+.lesson-board:not([data-paper="plain"]) .excalidraw,
+.paper-preview:not([data-paper="plain"]) {
   --rows: repeating-linear-gradient(
     to bottom,
     var(--line-color) var(--top, 0px) calc(var(--top, 0px) + 1px),
     transparent calc(var(--top, 0px) + 1px) calc(var(--cell, 24px) + var(--top, 0px))
   );
-  background-color: #fff;
   background-image:
     repeating-linear-gradient(
       to right,
@@ -16,6 +19,7 @@
     ),
     var(--rows);
 }
-.lesson-board[data-paper="ruled"] .excalidraw__canvas.static {
+.lesson-board[data-paper="ruled"] .excalidraw,
+.paper-preview[data-paper="ruled"] {
   background-image: var(--rows);
 }

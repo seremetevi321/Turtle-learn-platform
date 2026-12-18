@@ -2,14 +2,18 @@
 
 import "@excalidraw/excalidraw/index.css";
 import "./lesson-paper.css";
+import { Download } from "lucide-react";
+import { exportPaper } from "@/lib/export-paper";
 import { createPortal } from "react-dom";
 import { FitBoard, LessonTools, usePaper, useShiftLine } from "./lesson-paper";
 import type { BoardPaper } from "@/lib/board";
+import { defaultColors, paperPalette } from "@/lib/board-paper";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CaptureUpdateAction,
   Excalidraw,
   FONT_FAMILY,
+  getCommonBounds,
   MainMenu,
   reconcileElements,
   restoreElements,
@@ -73,11 +77,23 @@ export default function WhiteboardCanvas({
   const [error, setError] = useState<string | null>(null);
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const [paperState, setPaperState] = useState<BoardPaper>({ paper: "plain", paperRevision: -1 });
-  const applyPaper = useCallback(({ paper, paperRevision }: BoardPaper) => {
-    setPaperState((prev) => (paperRevision > prev.paperRevision ? { paper, paperRevision } : prev));
-  }, []);
+  const [paperState, setPaperState] = useState<BoardPaper>({
+    paper: "plain",
+    paperRevision: -1,
+    ...defaultColors,
+  });
+  const applyPaper = useCallback(
+    ({ paper, paperRevision, backgroundColor, gridColor, gridOpacity }: BoardPaper) => {
+      setPaperState((prev) =>
+        paperRevision > prev.paperRevision
+          ? { paper, paperRevision, backgroundColor, gridColor, gridOpacity }
+          : prev,
+      );
+    },
+    [],
+  );
   const { paper } = paperState;
+  const palette = paperPalette(paperState, dark);
   usePaper(api, root, paper);
   useShiftLine(api, root, readOnly);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
@@ -152,6 +168,28 @@ export default function WhiteboardCanvas({
     if (ok.length) excalidraw.addFiles(ok);
   }, []);
 
+  // На узком экране первая запись собеседника может оказаться за краем листа.
+  // Один раз подгоняем вид, если пользователь ещё не начал двигать холст или писать.
+  const moved = useRef(false);
+  const firstView = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const node = root.current;
+    if (!api || !node) return;
+    moved.current = false;
+    function cancel() {
+      moved.current = true;
+      if (firstView.current !== null) clearTimeout(firstView.current);
+      firstView.current = null;
+    }
+    node.addEventListener("pointerdown", cancel, true);
+    node.addEventListener("wheel", cancel, true);
+    return () => {
+      cancel();
+      node.removeEventListener("pointerdown", cancel, true);
+      node.removeEventListener("wheel", cancel, true);
+    };
+  }, [api]);
+
   /** Слить чужие элементы с нашими, не трогая нашу историю отмены */
   const applyRemote = useCallback(
     (remote: unknown[]) => {
@@ -162,11 +200,34 @@ export default function WhiteboardCanvas({
         return;
       }
       const restored = restoreElements(remote as Element[], null) as unknown as RemoteExcalidrawElement[];
-      const merged = reconcileElements(
-        excalidraw.getSceneElementsIncludingDeleted(),
-        restored,
-        excalidraw.getAppState(),
-      );
+      const local = excalidraw.getSceneElementsIncludingDeleted();
+      const merged = reconcileElements(local, restored, excalidraw.getAppState());
+      if (
+        !local.length &&
+        !moved.current &&
+        !firstView.current &&
+        excalidraw.getAppState().cursorButton !== "down"
+      ) {
+        firstView.current = setTimeout(() => {
+          firstView.current = null;
+          const elements = excalidraw.getSceneElements();
+          if (!elements.length) return;
+          const { scrollX, scrollY, width, height, zoom } = excalidraw.getAppState();
+          const [x1, y1, x2, y2] = getCommonBounds(elements);
+          if (
+            (x1 + scrollX) * zoom.value < 0 ||
+            (y1 + scrollY) * zoom.value < 0 ||
+            (x2 + scrollX) * zoom.value > width ||
+            (y2 + scrollY) * zoom.value > height
+          ) {
+            excalidraw.scrollToContent(elements, {
+              fitToViewport: true,
+              viewportZoomFactor: 0.78,
+              maxZoom: zoom.value,
+            });
+          }
+        }, 280);
+      }
       rememberSynced(restored);
       excalidraw.updateScene({ elements: merged, captureUpdate: CaptureUpdateAction.NEVER });
     },
@@ -354,13 +415,20 @@ export default function WhiteboardCanvas({
   }
 
   return (
-    <div className="lesson-board h-full" data-paper={paper} ref={root}>
+    <div className="lesson-board h-full" data-paper={paper} style={palette.style} ref={root}>
       {tools &&
         api &&
         createPortal(
           <div className="flex items-center gap-0.5 sm:gap-2">
             {!readOnly && (
-              <LessonTools api={api} boardId={boardId} paper={paper} onPaper={applyPaper} online={online} />
+              <LessonTools
+                api={api}
+                boardId={boardId}
+                paper={paperState}
+                dark={dark}
+                onPaper={applyPaper}
+                online={online}
+              />
             )}
             <FitBoard api={api} />
           </div>,
@@ -375,7 +443,7 @@ export default function WhiteboardCanvas({
             // Nunito — с кириллицей; рукописные шрифты Excalidraw её не знают
             currentItemFontFamily: FONT_FAMILY.Nunito,
             currentItemRoughness: 0,
-            viewBackgroundColor: paper === "plain" ? "#ffffff" : "transparent",
+            viewBackgroundColor: "transparent",
             ...(!readOnly && !initial.elements.length
               ? {
                   activeTool: {
@@ -393,7 +461,7 @@ export default function WhiteboardCanvas({
         onPointerUpdate={onPointerUpdate}
         isCollaborating
         viewModeEnabled={readOnly}
-        theme={dark ? "dark" : "light"}
+        theme={palette.dark ? "dark" : "light"}
         langCode="ru-RU"
         aiEnabled={false}
         validateEmbeddable={false}
@@ -402,9 +470,16 @@ export default function WhiteboardCanvas({
         }}
       >
         <MainMenu>
+          {api && (
+            <MainMenu.Item
+              icon={<Download size={16} />}
+              onSelect={() => void exportPaper(api, paperState, dark)}
+            >
+              Скачать с фоном (PNG)
+            </MainMenu.Item>
+          )}
           <MainMenu.DefaultItems.SaveAsImage />
           {!readOnly && <MainMenu.DefaultItems.ClearCanvas />}
-          {paper === "plain" && <MainMenu.DefaultItems.ChangeCanvasBackground />}
           <MainMenu.DefaultItems.Help />
         </MainMenu>
       </Excalidraw>

@@ -70,6 +70,7 @@ nano .env
 ```bash
 docker compose config -q
 docker compose build backend frontend
+docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
 ## 5. Запуск
@@ -77,6 +78,11 @@ docker compose build backend frontend
 ```bash
 docker compose up -d --build
 ```
+
+Если вы обновляете работающий сайт и меняли `Caddyfile`, после проверки конфигурации выполните
+`docker compose up -d --no-deps --force-recreate caddy`. Так контейнер получит новую
+версию файла даже при его замене через Git. На время перезапуска соединения с сайтом,
+чатами и досками прервутся. Выберите время между занятиями.
 
 Первая сборка идёт 5–10 минут. Проверить:
 
@@ -174,6 +180,12 @@ unzip ~/uploads.zip -d ~/old && docker compose cp ~/old/uploads/. backend:/app/u
 
 ## Если что-то не работает
 
+- **Ошибки 502 при одновременном открытии кабинетов.** Проверьте `docker compose logs --since 10m caddy backend` и `docker compose stats --no-stream`.
+  В Caddy настроены отдельные пулы соединений для API и сайта (по 64) и загрузок (24).
+  Это число одновременных соединений от прокси к каждому сервису. Один пул обслуживает
+  многих пользователей. Для чата и доски путь `/socket.io/` обрабатывается отдельно.
+  Проверяйте нагрузку через HTTPS на тестовом домене с тем же прокси. Прямое
+  подключение к порту API обходит эти настройки.
 - **Сайт не открывается по HTTPS** — `docker compose logs caddy`. Чаще всего
   DNS ещё не указывает на сервер или закрыт порт 80/443.
 - **API не стартует** — `docker compose logs backend`. Сообщение «Слабые

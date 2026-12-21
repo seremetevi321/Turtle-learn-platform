@@ -12,10 +12,23 @@
 	}
 }
 
+# Ограничиваем число соединений к каждому Node-сервису при одновременном
+# открытии кабинетов. Остальные запросы ждут свободного соединения.
+# Закрываем простаивающие соединения раньше таймаута Node (5 с).
+(node_pool) {
+	transport http {
+		max_conns_per_host {args[0]}
+		keepalive_idle_conns_per_host {args[0]}
+		keepalive 4s
+	}
+}
+
 # Сайт
 {$SITE_DOMAIN} {
 	import common
-	reverse_proxy frontend:3000
+	reverse_proxy frontend:3000 {
+		import node_pool 64
+	}
 }
 
 # API, файлы и живые соединения (чат, доска)
@@ -25,5 +38,14 @@
 	request_body {
 		max_size 520MB
 	}
-	reverse_proxy backend:4000
+	# Долгие сессии чата и доски и передача видео не занимают пул API.
+	@realtime path /socket.io /socket.io/*
+	reverse_proxy @realtime backend:4000
+	@uploads path /uploads /uploads/*
+	reverse_proxy @uploads backend:4000 {
+		import node_pool 24
+	}
+	reverse_proxy backend:4000 {
+		import node_pool 64
+	}
 }

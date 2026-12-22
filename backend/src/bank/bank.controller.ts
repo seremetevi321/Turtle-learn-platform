@@ -31,9 +31,14 @@ import {
   CreateMockVariantDto,
   UpdateMockVariantDto,
 } from './dto/mock.dto';
-import { BankListQueryDto, BankTaskDto } from './dto/bank-task.dto';
+import {
+  CollectionActionDto,
+  BankListQueryDto,
+  BankTaskDto,
+} from './dto/bank-task.dto';
 import {
   CreateTrainingDto,
+  BankSelectionDto,
   PickTasksDto,
   SaveAnswersDto,
 } from './dto/training.dto';
@@ -72,8 +77,32 @@ export class BankController {
 
   @Get('teacher/bank/counts')
   @Roles(Role.TEACHER)
-  counts(@CurrentUser() user: JwtPayload, @Query('examCode') examCode = '') {
-    return this.bank.counts(user.sub, examCode);
+  counts(
+    @CurrentUser() user: JwtPayload,
+    @Query('examCode') examCode = '',
+    @Query('collectionId') collectionId?: string,
+  ) {
+    return this.bank.counts(user.sub, examCode, collectionId);
+  }
+
+  @Get('teacher/bank/collections')
+  @Roles(Role.TEACHER)
+  collections(@CurrentUser() user: JwtPayload) {
+    return this.bank.collections(user.sub);
+  }
+  @Post('teacher/bank/collections/:id')
+  @Roles(Role.TEACHER)
+  action(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Body() dto: CollectionActionDto,
+  ) {
+    return this.bank.action(user.sub, id, dto);
+  }
+  @Post('teacher/bank/:id/suggest')
+  @Roles(Role.TEACHER)
+  suggest(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.bank.suggest(user.sub, id);
   }
 
   @Post('teacher/bank')
@@ -105,12 +134,20 @@ export class BankController {
   @UseInterceptors(
     FileInterceptor('file', {
       storage: memoryStorage(),
-      limits: { fileSize: MAX_IMPORT_SIZE, files: 1, fields: 0, parts: 2 },
+      limits: {
+        fileSize: MAX_IMPORT_SIZE,
+        files: 1,
+        fields: 2,
+        fieldSize: 1024 * 1024,
+        parts: 4,
+      },
     }),
   )
   import(
     @CurrentUser() user: JwtPayload,
     @UploadedFile() file: Express.Multer.File | undefined,
+    @Body('edits') edits?: string,
+    @Body('title') title?: string,
     @Query('target') target = 'own',
     @Query('dryRun') dryRun = '0',
     @Query('examCode') examCode?: string,
@@ -119,7 +156,18 @@ export class BankController {
     if (target !== 'base' && target !== 'own') {
       throw new BadRequestException('target: base или own');
     }
+    if (
+      title !== undefined &&
+      (typeof title !== 'string' || !title.trim() || title.length > 120)
+    )
+      throw new BadRequestException(
+        'Укажите название сборника до 120 символов',
+      );
+    if (edits !== undefined && typeof edits !== 'string')
+      throw new BadRequestException('Проверьте исправления');
     return this.importer.import(user.sub, file, {
+      title: title?.trim() || 'Импорт из Excel',
+      edits,
       target,
       dryRun: dryRun === '1' || dryRun === 'true',
       examCode: examCode || undefined,
@@ -127,6 +175,12 @@ export class BankController {
   }
 
   // ── Тренировки: преподаватель ────────────────
+
+  @Post('teacher/trainings/repeat-plan')
+  @Roles(Role.TEACHER)
+  repeatPlan(@CurrentUser() user: JwtPayload, @Body() dto: BankSelectionDto) {
+    return this.trainings.repeatPlan(user.sub, dto);
+  }
 
   @Post('teacher/trainings/pick')
   @Roles(Role.TEACHER)

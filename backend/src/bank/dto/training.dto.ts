@@ -33,7 +33,10 @@ export class PlanEntryDto {
 }
 
 /** Подбор заданий: «№4 × 5, №6 × 3» */
-export class PickTasksDto {
+export class BankSelectionDto {
+  @IsOptional() @IsBoolean() repeatMistakes?: boolean;
+  @IsOptional() @IsString() @MaxLength(80) collectionId?: string;
+
   /** Ученик — чтобы не давать то, что он уже решал. Можно не указывать */
   @IsOptional()
   @IsString()
@@ -43,14 +46,6 @@ export class PickTasksDto {
   @MaxLength(40)
   examCode: string;
 
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(40)
-  @ValidateNested({ each: true })
-  @ArrayUnique((entry: PlanEntryDto) => entry?.number)
-  @Type(() => PlanEntryDto)
-  plan: PlanEntryDto[];
-
   @IsOptional()
   @IsIn(['all', 'base', 'own', 'builtin'])
   scope?: 'all' | 'base' | 'own' | 'builtin';
@@ -58,6 +53,15 @@ export class PickTasksDto {
   @IsOptional()
   @IsIn(['basic', 'advanced'])
   level?: 'basic' | 'advanced';
+}
+export class PickTasksDto extends BankSelectionDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(40)
+  @ValidateNested({ each: true })
+  @ArrayUnique((entry: PlanEntryDto) => entry?.number)
+  @Type(() => PlanEntryDto)
+  plan: PlanEntryDto[];
 
   /** Задания, которые уже в подборке — при замене одного их не повторяем */
   @IsOptional()

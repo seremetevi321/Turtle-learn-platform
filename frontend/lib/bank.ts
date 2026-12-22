@@ -69,6 +69,17 @@ export interface BankTask {
   /** Задание из личного банка этого преподавателя */
   own: boolean;
   seenBefore?: boolean;
+  repeatMistake?: boolean;
+  collectionId?: string | null;
+  collection?: Pick<BankCollection, "title" | "state" | "author"> | null;
+  subtopic?: string | null;
+  difficulty?: string | null;
+  hint?: string | null;
+  year?: number | null;
+  page?: string | null;
+  bookNumber?: string | null;
+  tags?: string[];
+  blockKey?: string | null;
 }
 
 export type BankTaskInput = Pick<
@@ -77,11 +88,47 @@ export type BankTaskInput = Pick<
 > & {
   topic?: string;
   solution?: string;
+  hint?: string;
+  subtopic?: string;
+  difficulty?: string;
+  tags?: string[];
+  prototype?: string;
+  year?: number | null;
+  page?: string;
+  bookNumber?: string;
   source?: string;
   target?: "base" | "own";
 };
 
+export type CollectionAction = "approve" | "reject" | "submit" | "withdraw" | "archive";
+export interface BankCollection {
+  id: string;
+  title: string;
+  state: "PRIVATE" | "REVIEW" | "SHARED" | "REJECTED" | "ARCHIVED";
+  note: string | null;
+  own: boolean;
+  author?: { fullName: string } | null;
+  imported: number;
+  skipped: number;
+  createdAt: string;
+  _count: { tasks: number };
+  exams: string[];
+}
+export type Cells = Record<string, string>;
 export interface ImportReport {
+  collectionId?: string;
+  rows: {
+    sheet: string;
+    row: number;
+    cells: Cells;
+    issue?: string;
+    similar?: boolean;
+    duplicate?: boolean;
+    excluded?: boolean;
+    imageCount: number;
+    fileCount: number;
+    thumbnails: string[];
+  }[];
   dryRun: boolean;
   created: number;
   updated: number;
@@ -141,6 +188,7 @@ export interface StudentTrainingItem {
     answerType: AnswerType;
     answer?: string;
     solution?: string | null;
+    hint?: string | null;
   };
 }
 
@@ -182,23 +230,44 @@ export const ANSWER_INPUT_HINT: Record<AnswerType, string> = {
 export const bankApi = {
   exams: () => api.get<ExamDef[]>("/bank/exams").then((r) => r.data),
   me: () => api.get<{ isBankAdmin: boolean }>("/teacher/bank/me").then((r) => r.data),
-  list: (params: { examCode: string; number?: number; scope?: BankScope; q?: string; skip?: number }) =>
+  list: (params: {
+    examCode: string;
+    number?: number;
+    scope?: BankScope;
+    collectionId?: string;
+    difficulty?: string;
+    q?: string;
+    skip?: number;
+  }) =>
     api
       .get<{ items: BankTask[]; total: number; pageSize: number }>("/teacher/bank", { params })
       .then((r) => r.data),
-  counts: (examCode: string) =>
+  collections: () => api.get<BankCollection[]>("/teacher/bank/collections").then((r) => r.data),
+  action: (id: string, action: CollectionAction, note?: string) =>
+    api.post(`/teacher/bank/collections/${id}`, { action, note }),
+  suggest: (id: string) => api.post(`/teacher/bank/${id}/suggest`),
+  counts: (examCode: string, collectionId?: string) =>
     api
       .get<TaskCount[]>("/teacher/bank/counts", {
-        params: { examCode },
+        params: { examCode, collectionId },
       })
       .then((r) => r.data),
   create: (data: BankTaskInput) => api.post<BankTask>("/teacher/bank", data).then((r) => r.data),
   update: (id: string, data: BankTaskInput) =>
     api.put<BankTask>(`/teacher/bank/${id}`, data).then((r) => r.data),
   remove: (id: string) => api.delete(`/teacher/bank/${id}`).then((r) => r.data),
-  importFile: (file: File, target: "base" | "own", dryRun: boolean, examCode?: string) => {
+  importFile: (
+    file: File,
+    target: "base" | "own",
+    dryRun: boolean,
+    examCode: string,
+    title: string,
+    edits: Record<number, Cells>,
+  ) => {
     const form = new FormData();
     form.append("file", file);
+    form.append("title", title.trim());
+    form.append("edits", JSON.stringify(Object.entries(edits).map(([id, cells]) => [Number(id), cells])));
     return api
       .post<ImportReport>("/teacher/bank/import", form, {
         params: { target, dryRun: dryRun ? "1" : "0", examCode },
@@ -241,11 +310,21 @@ export const mockApi = {
 };
 
 export const trainingsApi = {
+  repeatPlan: (data: {
+    linkId: string;
+    examCode: string;
+    scope: BankScope;
+    collectionId?: string;
+    level?: "basic" | "advanced";
+  }) =>
+    api.post<{ number: number; count: number }[]>("/teacher/trainings/repeat-plan", data).then((r) => r.data),
   pick: (data: {
     linkId?: string;
     examCode: string;
     plan: { number: number; count: number }[];
     scope?: BankScope;
+    collectionId?: string;
+    repeatMistakes?: boolean;
     level?: "basic" | "advanced";
     exclude?: string[];
   }) =>

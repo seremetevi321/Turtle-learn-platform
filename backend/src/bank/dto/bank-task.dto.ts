@@ -24,6 +24,20 @@ const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
 export class BankTaskDto {
+  @IsOptional() @IsString() @MaxLength(120) subtopic?: string;
+  @IsOptional() @IsString() @MaxLength(120) prototype?: string;
+  @IsOptional() @IsString() @MaxLength(1500) hint?: string;
+  @IsOptional() @IsString() @MaxLength(40) page?: string;
+  @IsOptional() @IsString() @MaxLength(80) bookNumber?: string;
+  @IsOptional() @IsInt() @Min(1900) @Max(2100) year?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(50, { each: true })
+  tags?: string[];
+  @IsOptional() @IsIn(['basic', 'advanced', 'hard', '']) difficulty?: string;
+
   @IsString()
   @MaxLength(40)
   examCode: string;
@@ -85,7 +99,15 @@ export class BankTaskDto {
   target?: 'base' | 'own';
 }
 
+export class CollectionActionDto {
+  @IsIn(['submit', 'withdraw', 'approve', 'reject', 'archive']) action:
+    'submit' | 'withdraw' | 'approve' | 'reject' | 'archive';
+  @IsOptional() @IsString() @MaxLength(500) note?: string;
+}
 export class BankListQueryDto {
+  @IsOptional() @IsString() @MaxLength(80) collectionId?: string;
+  @IsOptional() @IsIn(['basic', 'advanced', 'hard']) difficulty?: string;
+
   @IsString()
   @MaxLength(40)
   examCode: string;
@@ -110,6 +132,6 @@ export class BankListQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  @Max(100000)
+  @Max(2000000)
   skip?: number;
 }

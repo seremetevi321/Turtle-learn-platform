@@ -463,6 +463,12 @@ function ResultCard({ item, index }: { item: StudentTrainingItem; index: number 
         </div>
       </div>
 
+      {item.task?.hint && (
+        <details className="disclosure">
+          <summary>Подсказка для разбора</summary>
+          <MathText text={item.task.hint} />
+        </details>
+      )}
       {item.task?.solution && (
         <div className="mt-3">
           <button

@@ -12,7 +12,8 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProfileResolverService } from '../common/profile-resolver.service';
-import { blocks, prototypesForLevel } from './math/catalog';
+import { outstanding, candidatesFor, type Candidate } from './candidates';
+import { prototypesForLevel } from './math/catalog';
 import { BankService } from './bank.service';
 import { readSnapshot, snapshotTask, studentSnapshot } from './task-snapshot';
 import { checkAnswer } from './answer-check';
@@ -20,6 +21,7 @@ import { examNumber, findExam } from './exams';
 import {
   CreateTrainingDto,
   MAX_TRAINING_ITEMS,
+  BankSelectionDto,
   PickTasksDto,
   SaveAnswersDto,
 } from './dto/training.dto';
@@ -59,12 +61,24 @@ export class TrainingsService {
     private readonly bank: BankService,
   ) {}
 
+  async repeatPlan(userId: string, dto: BankSelectionDto) {
+    const teacherId = await this.profiles.getTeacherProfileId(userId);
+    if (!dto.linkId) throw new BadRequestException('Выберите ученика');
+    await this.profiles.assertLinkParticipant(dto.linkId, teacherId);
+    this.bank.assertExam(dto.examCode);
+    if (
+      dto.level &&
+      (dto.scope !== 'builtin' ||
+        !prototypesForLevel(dto.examCode, dto.level).length)
+    )
+      throw new BadRequestException('Недоступный уровень');
+    return outstanding(this.prisma, teacherId, dto.linkId, dto);
+  }
+
   /**
    * Подбор заданий по плану «номер × количество».
    *
-   * Сначала берутся задания, которых у ученика ещё не было ни в одной
-   * тренировке; если новых не хватает — те, что попадались давнее всего.
-   * Так ребёнок не решает одно и то же, пока банк не исчерпан.
+   * Сначала возвращаем ошибки, затем новые задачи и самые давние повторы.
    */
   async pick(userId: string, dto: PickTasksDto) {
     const teacherId = await this.profiles.getTeacherProfileId(userId);
@@ -85,7 +99,11 @@ export class TrainingsService {
     numbers.forEach((n) => this.bank.assertExam(dto.examCode, n));
     const exclude = new Set(dto.exclude ?? []);
 
-    if (dto.level && dto.scope !== 'builtin')
+    if (
+      dto.level &&
+      (dto.scope !== 'builtin' ||
+        !prototypesForLevel(dto.examCode, dto.level).length)
+    )
       throw new BadRequestException('Уровень доступен для встроенных заданий');
     const visible = {
       ...(dto.level
@@ -94,53 +112,52 @@ export class TrainingsService {
       ...this.bank.visibleWhere(teacherId, dto.scope),
       examCode: dto.examCode,
       number: { in: numbers },
+      collectionId: dto.collectionId,
     };
-    const [candidates, seen] = await Promise.all([
-      this.prisma.bankTask.findMany({
-        where: visible,
-        select: { id: true, number: true, prototype: true },
-      }),
-      link
-        ? this.prisma.$queryRaw<{ taskId: string; last: Date }[]>`
-            SELECT i."taskId", MAX(t."createdAt") AS last
-            FROM "TrainingItem" i JOIN "Training" t ON t.id = i."trainingId"
-            WHERE t."studentId" = ${link.studentId}
-              AND t."examCode" = ${dto.examCode} AND i.number IN (${Prisma.join(numbers)})
-            GROUP BY i."taskId"`
-        : Promise.resolve([]),
-    ]);
-    const lastSeen = new Map<string, number>();
-    for (const row of seen) lastSeen.set(row.taskId, row.last.getTime());
-    type Candidate = (typeof candidates)[number];
-    const grouped = new Map<number, Candidate[]>();
-    for (const task of candidates) {
-      if (!grouped.has(task.number)) grouped.set(task.number, []);
-      grouped.get(task.number)!.push(task);
-    }
-    const picked: Candidate[] = [];
-    // В пробнике ОГЭ меняем практический блок целиком. В тематической
-    // работе по одному номеру по-прежнему доступны отдельные задачи.
-    if (
+    const practical =
       dto.examCode === 'OGE_MATH' &&
       [1, 2, 3, 4, 5].every((n) =>
         dto.plan.some((p) => p.number === n && p.count === 1),
-      )
-    ) {
-      const byId = new Map(
-        candidates.filter((t) => !exclude.has(t.id)).map((t) => [t.id, t]),
       );
-      const age = (ids: string[]) =>
-        Math.max(...ids.map((id) => lastSeen.get(id) ?? 0));
-      const block = shuffle(blocks)
-        .filter((ids) => ids.every((id) => byId.has(id)))
-        .sort((a, b) => age(a) - age(b))[0];
-      if (block) {
-        for (const id of block) picked.push(byId.get(id)!);
-      } else if (dto.scope === 'builtin') {
+    const candidates = await candidatesFor(
+      this.prisma,
+      teacherId,
+      link?.id ?? null,
+      dto,
+      practical,
+    );
+    const excluded = dto.exclude?.length
+      ? await this.prisma.bankTask.findMany({
+          where: { AND: [visible, { id: { in: dto.exclude } }] },
+          select: { prototype: true, number: true },
+        })
+      : [];
+    const grouped = new Map<number, Candidate[]>();
+    const sets = new Map<string, Candidate[]>();
+    for (const t of candidates) {
+      if (!grouped.has(t.number)) grouped.set(t.number, []);
+      grouped.get(t.number)!.push(t);
+      if (t.block) {
+        if (!sets.has(t.block)) sets.set(t.block, []);
+        sets.get(t.block)!.push(t);
+      }
+    }
+    const picked: Candidate[] = [];
+    if (practical) {
+      const score = (a: Candidate[]) =>
+        a.some((t) => t.pending) ? 2 : a.some((t) => t.mistake) ? 0 : 1;
+      const age = (a: Candidate[]) =>
+        Math.max(...a.map((t) => t.last?.getTime() ?? 0));
+      const block = shuffle([...sets.values()])
+        .filter(
+          (a) => a.length === 5 && new Set(a.map((t) => t.number)).size === 5,
+        )
+        .sort((a, b) => score(a) - score(b) || age(a) - age(b))[0];
+      if (block) picked.push(...block.sort((a, b) => a.number - b.number));
+      else if (sets.size || dto.scope === 'builtin')
         throw new BadRequestException(
           'Нет полного блока №1–5. Попробуйте выбрать другой источник.',
         );
-      }
     }
     const groupedPractice = picked.length === 5;
     const shortage: { number: number; requested: number; found: number }[] = [];
@@ -148,24 +165,25 @@ export class TrainingsService {
       if (groupedPractice && entry.number <= 5) continue;
       const group = grouped.get(entry.number) ?? [];
       const pool = shuffle(group.filter((t) => !exclude.has(t.id))).sort(
-        (a, b) => (lastSeen.get(a.id) ?? 0) - (lastSeen.get(b.id) ?? 0),
+        (a, b) =>
+          Number(a.pending) - Number(b.pending) ||
+          (a.last?.getTime() ?? 0) - (b.last?.getTime() ?? 0),
       );
-      // Порядок предпочтений: задача, которой ученик ещё не видел и
+      // Сначала ошибки. Затем новая задача,
       // прототипа которой ещё нет в подборке; затем любая новая для него;
       // затем уже встречавшиеся. Пять аналогов одной задачи с другими
       // числами — это не пять разных заданий.
       const usedPrototypes = new Set(
-        group
-          .filter((t) => exclude.has(t.id))
+        excluded
+          .filter((t) => t.number === entry.number)
           .map((t) => t.prototype)
           .filter((p): p is string => Boolean(p)),
       );
       const chosen: Candidate[] = [];
       const passes: ((t: Candidate) => boolean)[] = [
-        (t) =>
-          !lastSeen.has(t.id) &&
-          !(t.prototype && usedPrototypes.has(t.prototype)),
-        (t) => !lastSeen.has(t.id),
+        (t) => t.mistake,
+        (t) => !t.last && !(t.prototype && usedPrototypes.has(t.prototype)),
+        (t) => !t.last,
         () => true,
       ];
       for (const accept of passes) {
@@ -194,12 +212,13 @@ export class TrainingsService {
     if (details.length !== picked.length)
       throw new BadRequestException('Банк изменился. Повторите подбор');
     return {
-      tasks: picked.map(({ id }) => {
+      tasks: picked.map(({ id, last, mistake }) => {
         const task = byId.get(id)!;
         return {
           ...task,
           own: task.ownerTeacherId === teacherId,
-          seenBefore: lastSeen.has(id),
+          seenBefore: Boolean(last),
+          repeatMistake: mistake,
         };
       }),
       shortage,

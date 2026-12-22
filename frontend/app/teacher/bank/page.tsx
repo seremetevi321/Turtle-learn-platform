@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
-  Download,
   FileSpreadsheet,
   ImagePlus,
   Loader2,
@@ -15,6 +14,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ImportPanel } from "./import-panel";
+import { Collections } from "./collections";
+import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { ExamChoice, useExams } from "@/components/exam-select";
 import { MathText } from "@/components/math-text";
@@ -28,14 +30,13 @@ import {
   type BankScope,
   type BankTask,
   type ExamDef,
-  type ImportReport,
 } from "@/lib/bank";
 import { resolveFileUrl, uploadFile } from "@/lib/uploads";
 
 const SCOPES: { value: BankScope; label: string }[] = [
   { value: "all", label: "Все задания" },
   { value: "builtin", label: "Встроенные" },
-  { value: "base", label: "Базовый банк" },
+  { value: "base", label: "Общий банк" },
   { value: "own", label: "Мои" },
 ];
 
@@ -52,9 +53,30 @@ export default function TeacherBankPage() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
-  const [panel, setPanel] = useState<"none" | "create" | "import">("none");
+  const {
+    data: collections = [],
+    isLoading: loadingCollections,
+    isError: collectionsError,
+  } = useQuery({ queryKey: ["bank-collections"], queryFn: bankApi.collections });
+  const [collectionId, setCollection] = useState("");
+  const [difficulty, setDifficulty] = useState("");
+  const selected = collections.find((c) => c.id === collectionId);
+  const review = selected?.state === "REVIEW" && !selected.own;
+  const [panel, setPanel] = useState<"none" | "create" | "import" | "collections">("none");
   const [editing, setEditing] = useState<BankTask | null>(null);
 
+  const open = (id: string, code: string) => {
+    setPanel("none");
+    setCollection(id);
+    setNumber(null);
+    setSearch("");
+    setQuery("");
+    setDifficulty("");
+    setScope("all");
+    setPage(0);
+    setExamCode(code || examCode);
+    window.scrollTo(0, 0);
+  };
   const exam = exams?.find((e) => e.code === examCode);
 
   // Поиск — после паузы в наборе, а не на каждую букву
@@ -67,27 +89,42 @@ export default function TeacherBankPage() {
   }, [search]);
 
   const { data: counts } = useQuery({
-    queryKey: ["bank-counts", examCode],
-    queryFn: () => bankApi.counts(examCode),
+    queryKey: ["bank-counts", examCode, collectionId],
+    queryFn: () => bankApi.counts(examCode, collectionId || undefined),
   });
-  const { data: list, isLoading } = useQuery({
+  const {
+    data: list,
+    isLoading,
+    isError: listError,
+  } = useQuery({
     enabled: panel === "none" && !editing,
-    queryKey: ["bank-list", examCode, number, scope, query, page],
+    queryKey: ["bank-list", examCode, number, scope, query, page, collectionId, difficulty],
     queryFn: () =>
       bankApi.list({
         examCode,
         number: number ?? undefined,
         scope,
+        collectionId: collectionId || undefined,
+        difficulty: difficulty || undefined,
         q: query || undefined,
         skip: page * 30,
       }),
   });
 
   const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["bank-collections"] });
     void queryClient.invalidateQueries({ queryKey: ["bank-list"] });
     void queryClient.invalidateQueries({ queryKey: ["bank-counts"] });
   };
 
+  const suggest = useMutation({
+    mutationFn: bankApi.suggest,
+    onSuccess: () => {
+      refresh();
+      setPanel("collections");
+      window.scrollTo(0, 0);
+    },
+  });
   const remove = useMutation({
     mutationFn: (id: string) => bankApi.remove(id),
     onSuccess: refresh,
@@ -100,39 +137,84 @@ export default function TeacherBankPage() {
     <div>
       <PageHeader
         title="Банк заданий"
-        subtitle="Здесь можно найти задачу или добавить свою."
+        subtitle="Задания для тренировок, домашних работ и пробников"
         action={
-          <div className="flex gap-2">
-            <button
-              onClick={() => {
-                setEditing(null);
-                setPanel(panel === "import" ? "none" : "import");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle px-4 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary transition-colors"
-            >
-              <FileSpreadsheet size={16} /> Импорт из Excel
-            </button>
-            <button
-              onClick={() => {
-                setEditing(null);
-                setPanel(panel === "create" ? "none" : "create");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark transition-colors"
-            >
-              <Plus size={16} /> Новое задание
-            </button>
-          </div>
+          panel !== "import" &&
+          panel !== "create" &&
+          !editing && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  setEditing(null);
+                  setPanel("import");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle px-3 py-2.5 text-sm font-semibold hover:border-primary/40 hover:text-primary transition-colors"
+              >
+                <FileSpreadsheet size={16} /> Импорт из Excel
+              </button>
+              <button
+                onClick={() => {
+                  setEditing(null);
+                  setPanel("create");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark transition-colors"
+              >
+                <Plus size={16} /> Добавить
+              </button>
+            </div>
+          )
         }
       />
 
       <div className="space-y-5 px-6 pb-10 md:px-10">
+        {!editing && (panel === "none" || panel === "collections") && (
+          <div className="flex flex-wrap gap-2 items-center">
+            {(["none", "collections"] as const).map((tab) => (
+              <button
+                key={tab}
+                className={
+                  "rounded-xl px-4 py-2 text-sm font-bold " +
+                  (panel === tab ? "bg-primary text-white" : "bg-surface text-text-muted")
+                }
+                aria-pressed={tab === panel}
+                onClick={() => setPanel(tab)}
+              >
+                {tab === "none" ? "Задания" : "Сборники"}
+                {tab === "collections" && me?.isBankAdmin && collections.some((c) => c.state === "REVIEW")
+                  ? " · " + collections.filter((c) => c.state === "REVIEW").length + " на проверке"
+                  : ""}
+              </button>
+            ))}
+          </div>
+        )}
+        {panel === "collections" &&
+          (loadingCollections ? (
+            <p>Загружаем…</p>
+          ) : collectionsError ? (
+            <p role="alert">Не удалось загрузить сборники.</p>
+          ) : (
+            <Collections
+              items={collections}
+              admin={!!me?.isBankAdmin}
+              refresh={refresh}
+              open={open}
+              upload={() => setPanel("import")}
+            />
+          ))}
         {panel === "import" && (
           <ImportPanel
             exams={exams ?? []}
             defaultExam={examCode}
             isAdmin={!!me?.isBankAdmin}
             onClose={() => setPanel("none")}
-            onImported={refresh}
+            onImported={async (id, code) => {
+              refresh();
+              const updated = await queryClient.fetchQuery({
+                queryKey: ["bank-collections"],
+                queryFn: bankApi.collections,
+              });
+              open(id, updated.find((c) => c.id === id)?.exams[0] ?? code);
+            }}
           />
         )}
 
@@ -158,11 +240,28 @@ export default function TeacherBankPage() {
 
         {panel === "none" && !editing && (
           <>
-            <section className="sheet space-y-4 p-5">
+            {selected && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface-muted p-4 text-sm">
+                <strong className="break-all">{selected.title}</strong>
+                {selected.state === "REVIEW" && <span>На проверке</span>}
+                {!review && (
+                  <Link
+                    className="text-primary font-bold"
+                    href={`/teacher/trainings/new?collection=${selected.id}&exam=${examCode}`}
+                  >
+                    Создать тренировку →
+                  </Link>
+                )}
+                <button className="ml-auto text-primary font-bold" onClick={() => open("", examCode)}>
+                  Все сборники
+                </button>
+              </div>
+            )}
+            <section className="sheet space-y-4 p-4 sm:p-5">
               <div className="grid gap-3 sm:grid-cols-2">
                 {exams && (
                   <ExamChoice
-                    exams={exams}
+                    exams={selected ? exams.filter((e) => selected.exams.includes(e.code)) : exams}
                     value={examCode}
                     onChange={(code) => {
                       setExamCode(code);
@@ -186,13 +285,14 @@ export default function TeacherBankPage() {
                       }}
                     >
                       <option value="">
-                        Все номера · {counts?.reduce((sum, c) => sum + taskCount(c, scope), 0) ?? 0}
+                        Все номера{" "}
+                        {!review && " · " + (counts?.reduce((sum, c) => sum + taskCount(c, scope), 0) ?? 0)}
                       </option>
                       {exam.numbers.map((n) => {
                         const c = countFor(n.number);
                         return (
                           <option value={n.number} key={n.number}>
-                            №{n.number} · {n.topic ?? "Задание"} · {taskCount(c, scope)}
+                            №{n.number} · {n.topic ?? "Задание"} {!review && " · " + taskCount(c, scope)}
                             {scope === "all" && c?.own ? " · мои " + c.own : ""}
                           </option>
                         );
@@ -202,30 +302,34 @@ export default function TeacherBankPage() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <div
-                  className="flex flex-wrap gap-1 rounded-xl bg-surface-muted p-1"
-                  role="group"
-                  aria-label="Какие задания"
-                >
-                  {SCOPES.filter((s) => s.value !== "builtin" || exam?.subject === "Математика").map((s) => (
-                    <button
-                      key={s.value}
-                      type="button"
-                      aria-pressed={scope === s.value}
-                      onClick={() => {
-                        setScope(s.value);
-                        setPage(0);
-                      }}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        scope === s.value
-                          ? "bg-surface text-primary shadow-sm"
-                          : "text-text-muted hover:text-foreground"
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
+                {!selected && (
+                  <div
+                    className="grid grid-cols-2 w-full sm:flex sm:w-auto sm:flex-wrap gap-1 rounded-xl bg-surface-muted p-1"
+                    role="group"
+                    aria-label="Какие задания"
+                  >
+                    {SCOPES.filter((s) => !selected || s.value === "all")
+                      .filter((s) => s.value !== "builtin" || exam?.subject === "Математика")
+                      .map((s) => (
+                        <button
+                          key={s.value}
+                          type="button"
+                          aria-pressed={scope === s.value}
+                          onClick={() => {
+                            setScope(s.value);
+                            setPage(0);
+                          }}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            scope === s.value
+                              ? "bg-surface text-primary shadow-sm"
+                              : "text-text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                  </div>
+                )}
                 <label className="relative min-w-0 w-full lg:flex-1">
                   <Search
                     size={15}
@@ -234,12 +338,55 @@ export default function TeacherBankPage() {
                   <input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Поиск по условию, теме, источнику"
+                    placeholder="Тема, условие, тег или автор"
+                    maxLength={100}
                     className={`${inputClass} pl-9`}
                   />
                 </label>
               </div>
+              <details className="disclosure">
+                <summary>Сборник и сложность {difficulty ? " · выбран уровень" : ""}</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <select
+                    aria-label="Сборник"
+                    className={inputClass}
+                    value={collectionId}
+                    onChange={(e) => {
+                      const c = collections.find((x) => x.id === e.target.value);
+                      open(e.target.value, c && !c.exams.includes(examCode) ? c.exams[0] : examCode);
+                    }}
+                  >
+                    <option value="">Все сборники</option>
+                    {collections
+                      .filter((c) => c._count.tasks > 0)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.title} · {c.author?.fullName}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    aria-label="Сложность"
+                    className={inputClass}
+                    value={difficulty}
+                    onChange={(e) => {
+                      setDifficulty(e.target.value);
+                      setPage(0);
+                    }}
+                  >
+                    <option value="">Любая сложность</option>
+                    <option value="basic">Базовая</option>
+                    <option value="advanced">Повышенная</option>
+                    <option value="hard">Высокая</option>
+                  </select>
+                </div>
+              </details>
             </section>
+            {(listError || remove.isError || suggest.isError) && (
+              <p role="alert" className="text-danger">
+                {apiError(remove.error || suggest.error, "Не удалось обновить банк. Повторите попытку.")}
+              </p>
+            )}
 
             <p className="text-sm text-text-muted">
               {list ? `Найдено заданий: ${list.total}` : " "}
@@ -255,7 +402,18 @@ export default function TeacherBankPage() {
                 <BankTaskCard
                   key={task.id}
                   task={task}
-                  canEdit={task.own || (!!me?.isBankAdmin && task.ownerTeacherId === null)}
+                  onSuggest={
+                    task.own && !task.collectionId
+                      ? () => {
+                          if (confirm("Предложить это задание для публикации в общем банке?"))
+                            suggest.mutate(task.id);
+                        }
+                      : undefined
+                  }
+                  canEdit={
+                    task.collection?.state !== "REVIEW" &&
+                    (task.own || (!!me?.isBankAdmin && task.ownerTeacherId === null))
+                  }
                   onEdit={() => {
                     setPanel("none");
                     setEditing(task);
@@ -316,11 +474,13 @@ function BankTaskCard({
   task,
   canEdit,
   onEdit,
+  onSuggest,
   onDelete,
 }: {
   task: BankTask;
   canEdit: boolean;
   onEdit: () => void;
+  onSuggest?: () => void;
   onDelete: () => void;
 }) {
   const [showSolution, setShowSolution] = useState(false);
@@ -333,8 +493,19 @@ function BankTaskCard({
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">{task.topic || "Без темы"}</p>
           <p className="text-xs text-text-muted">
-            {task.own ? "Моё задание" : "Базовый банк"}
-            {task.source ? `, ${task.source}` : ""}
+            {task.collection?.state === "REVIEW" ? "На проверке" : task.own ? "Моё задание" : "Общий банк"}
+            {[
+              task.collection?.title,
+              task.collection?.author?.fullName,
+              task.source,
+              task.year,
+              task.page && "стр. " + task.page,
+              task.bookNumber && "№ " + task.bookNumber,
+            ]
+              .filter(Boolean)
+              .map((t, i) => (
+                <span key={i}> · {t}</span>
+              ))}
           </p>
         </div>
         {canEdit && (
@@ -357,6 +528,23 @@ function BankTaskCard({
         )}
       </header>
 
+      <div className="flex flex-wrap gap-1 mt-2">
+        {[
+          task.subtopic,
+          task.difficulty &&
+            ({ basic: "Базовая", advanced: "Повышенная", hard: "Высокая" } as Record<string, string>)[
+              task.difficulty
+            ],
+          task.blockKey && "Блок " + task.blockKey,
+          ...(task.tags ?? []),
+        ]
+          .filter(Boolean)
+          .map((t, i) => (
+            <span className="rounded-full bg-surface-muted px-2 py-1 text-xs" key={i}>
+              {t}
+            </span>
+          ))}
+      </div>
       <div className="mt-4">
         <TaskBody
           diagram={task.diagram}
@@ -372,6 +560,17 @@ function BankTaskCard({
           <span className="font-display font-bold">{task.answer.split("|").join(" или ")}</span>
           <span className="text-xs text-text-muted"> ({answerTypeLabel(task.answerType).toLowerCase()})</span>
         </span>
+        {onSuggest && (
+          <button className="text-xs font-semibold text-primary" onClick={onSuggest}>
+            Предложить в общий банк
+          </button>
+        )}
+        {task.hint && (
+          <details>
+            <summary className="cursor-pointer text-primary">Подсказка</summary>
+            <MathText text={task.hint} />
+          </details>
+        )}
         {task.solution && (
           <button
             onClick={() => setShowSolution(!showSolution)}
@@ -419,6 +618,16 @@ function TaskEditor({
   const [answer, setAnswer] = useState(initial?.answer ?? "");
   const [answerType, setAnswerType] = useState<AnswerType>(initial?.answerType ?? "NUMBER");
   const [solution, setSolution] = useState(initial?.solution ?? "");
+  const [meta, setMeta] = useState({
+    subtopic: initial?.subtopic ?? "",
+    difficulty: initial?.difficulty ?? "",
+    hint: initial?.hint ?? "",
+    page: initial?.page ?? "",
+    bookNumber: initial?.bookNumber ?? "",
+    year: initial?.year?.toString() ?? "",
+    prototype: initial?.prototype ?? "",
+    tags: initial?.tags?.join(", ") ?? "",
+  });
   const [source, setSource] = useState(initial?.source ?? "");
   const [target, setTarget] = useState<"own" | "base">("own");
   const [uploading, setUploading] = useState(false);
@@ -459,6 +668,12 @@ function TaskEditor({
         answerType,
         solution: solution.trim() || undefined,
         source: source.trim() || undefined,
+        ...meta,
+        year: meta.year ? Number(meta.year) : null,
+        tags: meta.tags
+          .split(",")
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean),
       };
       return initial ? bankApi.update(initial.id, data) : bankApi.create({ ...data, target });
     },
@@ -681,13 +896,50 @@ function TaskEditor({
         className={inputClass}
       />
 
+      <details className="disclosure">
+        <summary>Подсказка, уровень и сведения об источнике</summary>
+        <div className="grid gap-3 mt-3 sm:grid-cols-2">
+          {Object.entries({
+            subtopic: "Подтема",
+            tags: "Теги через запятую",
+            prototype: "Прототип",
+            page: "Страница",
+            year: "Год",
+            bookNumber: "Номер в книге",
+            hint: "Подсказка после сдачи",
+          }).map(([k, label]) => (
+            <label key={k} className="text-sm">
+              {label}
+              <input
+                className={inputClass}
+                type={k === "year" ? "number" : "text"}
+                value={meta[k as keyof typeof meta]}
+                onChange={(e) => setMeta({ ...meta, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+          <label className="text-sm">
+            Сложность
+            <select
+              className={inputClass}
+              value={meta.difficulty}
+              onChange={(e) => setMeta({ ...meta, difficulty: e.target.value })}
+            >
+              <option value="">Не указана</option>
+              <option value="basic">Базовая</option>
+              <option value="advanced">Повышенная</option>
+              <option value="hard">Высокая</option>
+            </select>
+          </label>
+        </div>
+      </details>
       {!initial && isAdmin && (
         <div className="flex flex-wrap gap-4 text-sm">
           <label className="inline-flex items-center gap-2">
             <input type="radio" checked={target === "own"} onChange={() => setTarget("own")} />В мой банк
           </label>
           <label className="inline-flex items-center gap-2">
-            <input type="radio" checked={target === "base"} onChange={() => setTarget("base")} />В базовый —
+            <input type="radio" checked={target === "base"} onChange={() => setTarget("base")} />В общий —
             увидят все преподаватели
           </label>
         </div>
@@ -703,210 +955,5 @@ function TaskEditor({
         {save.isPending ? "Сохраняем…" : initial ? "Сохранить" : "Добавить в банк"}
       </button>
     </form>
-  );
-}
-
-function ImportPanel({
-  exams,
-  defaultExam,
-  isAdmin,
-  onClose,
-  onImported,
-}: {
-  exams: ExamDef[];
-  defaultExam: string;
-  isAdmin: boolean;
-  onClose: () => void;
-  onImported: () => void;
-}) {
-  const [file, setFile] = useState<File | null>(null);
-  const [target, setTarget] = useState<"own" | "base">(isAdmin ? "base" : "own");
-  const [report, setReport] = useState<ImportReport | null>(null);
-  const [examCode, setExamCode] = useState(defaultExam);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const run = useMutation({
-    mutationFn: (dryRun: boolean) => bankApi.importFile(file!, target, dryRun, examCode),
-    onSuccess: (result) => {
-      setReport(result);
-      if (!result.dryRun) onImported();
-    },
-  });
-
-  return (
-    <section className="sheet space-y-4 p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="font-display font-semibold">Импорт из Excel</h3>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Закрыть"
-          className="text-text-muted hover:text-foreground"
-        >
-          <X size={18} />
-        </button>
-      </div>
-      <div className="max-w-3xl space-y-1.5 text-sm text-text-muted">
-        <p>
-          Первая строка — заголовки: <b className="text-foreground">Номер, Условие, Ответ</b>; по желанию —
-          Экзамен, Тип ответа, Тема, Решение, Источник, ID, Прототип, Картинка, Файл. Если столбца «Экзамен»
-          нет, задания попадут в экзамен, выбранный ниже. Картинки можно вставить прямо в ячейку строки или
-          поверх неё.
-        </p>
-        <p>
-          Файлы для информатики: положите таблицу и файлы в один zip-архив, а в столбце «Файл» напишите их
-          имена. Повторный импорт той же таблицы не создаёт дублей.
-        </p>
-        <a
-          href="/bank-template.xlsx"
-          download
-          className="inline-flex items-center gap-1.5 font-semibold text-primary hover:underline"
-        >
-          <Download size={14} /> Шаблон таблицы
-        </a>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".xlsx,.zip"
-          className="hidden"
-          onChange={(e) => {
-            setFile(e.target.files?.[0] ?? null);
-            setReport(null);
-          }}
-        />
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 rounded-xl border-2 border-dashed border-border-subtle px-4 py-2.5 text-sm font-medium text-text-muted hover:border-primary/40 hover:text-primary"
-        >
-          <FileSpreadsheet size={16} /> {file ? file.name : "Выбрать .xlsx или .zip"}
-        </button>
-        <select
-          value={examCode}
-          onChange={(e) => {
-            setExamCode(e.target.value);
-            setReport(null);
-          }}
-          className="rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-          aria-label="Экзамен для строк без столбца «Экзамен»"
-          title="Для строк, где экзамен не указан в таблице"
-        >
-          {exams.map((x) => (
-            <option key={x.code} value={x.code}>
-              {x.title}
-            </option>
-          ))}
-        </select>
-        {isAdmin && (
-          <select
-            value={target}
-            onChange={(e) => {
-              setTarget(e.target.value as "own" | "base");
-              setReport(null);
-            }}
-            className="rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-            aria-label="Куда импортировать"
-          >
-            <option value="base">В базовый банк</option>
-            <option value="own">В мой банк</option>
-          </select>
-        )}
-        <button
-          type="button"
-          disabled={!file || run.isPending}
-          onClick={() => run.mutate(true)}
-          className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-dark disabled:opacity-60"
-        >
-          {run.isPending && run.variables === true ? "Проверяем…" : "Проверить таблицу"}
-        </button>
-      </div>
-
-      {run.isError && (
-        <p className="text-sm text-danger">{apiError(run.error, "Не удалось прочитать файл")}</p>
-      )}
-
-      {report && (
-        <div className="space-y-3">
-          <p className="text-sm">
-            {report.dryRun ? "Будет добавлено" : "Добавлено"}: <b>{report.created}</b>
-            {report.updated ? (
-              <>
-                , {report.dryRun ? "обновлено будет" : "обновлено"}: <b>{report.updated}</b>
-              </>
-            ) : null}
-            {report.skipped ? <>, уже есть в банке: {report.skipped}</> : null}
-            {report.errors.length ? (
-              <>
-                , с ошибками: <b className="text-danger">{report.errors.length}</b>
-              </>
-            ) : null}
-          </p>
-
-          {report.errors.length > 0 && (
-            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-xl bg-danger/5 p-3 text-xs">
-              {report.errors.map((e, i) => (
-                <li key={i}>
-                  <b>
-                    {e.sheet}, строка {e.row}:
-                  </b>{" "}
-                  {e.message}
-                </li>
-              ))}
-            </ul>
-          )}
-          {report.warnings.length > 0 && (
-            <ul className="max-h-40 space-y-1 overflow-y-auto rounded-xl bg-[var(--marker-yellow)]/15 p-3 text-xs">
-              {report.warnings.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          )}
-
-          {report.dryRun && report.preview.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="text-text-muted">
-                  <tr>
-                    <th className="py-1 pr-3">Строка</th>
-                    <th className="py-1 pr-3">№</th>
-                    <th className="py-1 pr-3">Условие</th>
-                    <th className="py-1 pr-3">Ответ</th>
-                    <th className="py-1">Рисунки</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.preview.slice(0, 15).map((p) => (
-                    <tr
-                      key={`${p.sheet}-${p.row}`}
-                      className={`border-t border-border-subtle ${p.duplicate ? "opacity-50" : ""}`}
-                    >
-                      <td className="py-1.5 pr-3 tabular-nums">{p.row}</td>
-                      <td className="py-1.5 pr-3 font-semibold">{p.number}</td>
-                      <td className="max-w-md truncate py-1.5 pr-3">{p.condition || "—"}</td>
-                      <td className="py-1.5 pr-3 font-semibold">{p.answer}</td>
-                      <td className="py-1.5 tabular-nums">{p.images || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {report.dryRun && report.created + report.updated > 0 && (
-            <button
-              type="button"
-              disabled={run.isPending}
-              onClick={() => run.mutate(false)}
-              className="rounded-xl bg-[var(--pen-green)] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-            >
-              {run.isPending ? "Импортируем…" : `Импортировать ${report.created + report.updated}`}
-            </button>
-          )}
-        </div>
-      )}
-    </section>
   );
 }

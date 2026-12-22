@@ -146,6 +146,7 @@ model TeacherProfile {
   conversations Conversation[]
   payouts      TeacherPayout[]
   bankTasks    BankTask[]
+  collections BankCollection[]
   trainings    Training[]
   mockVariants MockVariant[]
 }
@@ -626,7 +627,49 @@ enum AnswerType {
 
 /// Задание банка. ownerTeacherId = null — базовый банк, его видят все
 /// преподаватели; иначе — личное задание преподавателя, видно только ему.
+enum CollectionState {
+  PRIVATE
+  REVIEW
+  REJECTED
+  SHARED
+  ARCHIVED
+}
+
+model BankCollection {
+  id String @id @default(cuid())
+  title String
+  authorId String?
+  author TeacherProfile? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  state CollectionState @default(PRIVATE)
+  note String?
+  imported Int @default(0)
+  skipped Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tasks BankTask[]
+
+  @@index([authorId, createdAt])
+  @@index([state, createdAt])
+}
+
 model BankTask {
+  collectionId String?
+  collection BankCollection? @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  subtopic String?
+  difficulty String?
+  year Int?
+  page String?
+  bookNumber String?
+  hint String?
+  tags String[] @default([])
+  blockKey String?
+  fingerprint String?
+  shape String?
+
+  @@index([collectionId, examCode, number])
+  @@index([fingerprint])
+  @@index([shape])
+
   id             String          @id @default(cuid())
   ownerTeacherId String?
   owner          TeacherProfile? @relation(fields: [ownerTeacherId], references: [id], onDelete: Cascade)
@@ -709,6 +752,7 @@ model Training {
   items TrainingItem[]
 
   @@index([studentId, status])
+  @@index([studentId, examCode, submittedAt])
   @@index([teacherId, createdAt])
   @@index([linkId])
 }

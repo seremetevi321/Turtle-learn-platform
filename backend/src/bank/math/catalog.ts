@@ -52,7 +52,7 @@ export function prototypesForLevel(code: string, level: 'basic' | 'advanced') {
   return prototypes.filter((p) => {
     const [exam, , kind] = p.split(':');
     return (
-      code === exam && advanced[code].includes(kind) === (level === 'advanced')
+      code === exam && advanced[code]?.includes(kind) === (level === 'advanced')
     );
   });
 }

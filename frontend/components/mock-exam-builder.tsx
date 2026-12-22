@@ -1,4 +1,5 @@
 "use client";
+import { BankSource } from "./bank-source";
 import { VariantShortage, useVariants, Preview } from "./variants";
 import { useSearchParams } from "next/navigation";
 
@@ -68,6 +69,7 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
   const queryClient = useQueryClient();
   const { data: exams } = useExams();
   const [examCode, setExamCode] = useState("EGE_MATH_PROFILE");
+  const [collection, setCollection] = useState("");
   const [scope, setScope] = useState<BankScope>("builtin");
   const [forLink, setForLink] = useState(useSearchParams().get("link") ?? "");
   const variants = useVariants(scope);
@@ -82,6 +84,8 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
       variants.generate({
         linkId: forLink || undefined,
         scope,
+        collectionId: collection || undefined,
+        repeatMistakes: false,
         examCode,
         exclude: scope === "builtin" ? tasks?.map((t) => t.id) : undefined,
         plan: (exam?.numbers ?? []).map((n) => ({
@@ -99,6 +103,8 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
       trainingsApi.pick({
         linkId: forLink || undefined,
         scope,
+        collectionId: collection || undefined,
+        repeatMistakes: false,
         examCode,
         plan: replacementPlan(tasks ?? [], task),
         exclude: variants.exclude,
@@ -159,6 +165,7 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
               value={examCode}
               onChange={(code) => {
                 setExamCode(code);
+                setCollection("");
                 setScope(code.endsWith("_INF") ? "all" : "builtin");
                 setTasks(null);
                 setTitle("");
@@ -175,20 +182,16 @@ function BuildVariant({ students, onSaved }: { students: TeacherStudentLink[]; o
           <summary>Источник, сложность и число вариантов</summary>
           <div className="flex flex-wrap gap-3 items-end py-2">
             {" "}
-            <select
-              aria-label="Источник пробника"
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as BankScope);
+            <BankSource
+              exam={examCode}
+              scope={scope}
+              collection={collection}
+              onChange={(v, id) => {
+                setScope(v);
+                setCollection(id);
                 setTasks(null);
               }}
-              className="max-w-full rounded-xl border border-border-subtle bg-surface px-3 py-2.5 text-sm"
-            >
-              {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
-              <option value="all">Весь банк</option>
-              <option value="base">Базовый банк</option>
-              <option value="own">Только мои</option>
-            </select>
+            />
             {variants.controls}
           </div>
         </details>

@@ -1,4 +1,5 @@
 "use client";
+import { BankSource } from "./bank-source";
 import { VariantShortage, useVariants, PlanTemplates } from "./variants";
 import { useSearchParams } from "next/navigation";
 
@@ -38,9 +39,12 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
   const { data: students } = useQuery({ queryKey: ["teacher-students"], queryFn: linksApi.myStudents });
 
   const [linkId, setLinkId] = useState(useSearchParams().get("link") ?? "");
-  const [examCode, setExamCode] = useState("EGE_MATH_PROFILE");
+  const params = useSearchParams();
+  const [examCode, setExamCode] = useState(params.get("exam") || "EGE_MATH_PROFILE");
   const [plan, setPlan] = useState<Record<number, number>>({});
-  const [scope, setScope] = useState<BankScope>("builtin");
+  const [collection, setCollection] = useState(params.get("collection") ?? "");
+  const [repeatMistakes, setRepeat] = useState(true);
+  const [scope, setScope] = useState<BankScope>("all");
   const [title, setTitle] = useState("");
   const [dueAt, setDueAt] = useState("");
   const variants = useVariants(scope);
@@ -48,8 +52,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
 
   const exam = exams?.find((e) => e.code === examCode);
   const { data: counts, isError: countError } = useQuery({
-    queryKey: ["bank-counts", examCode],
-    queryFn: () => bankApi.counts(examCode),
+    queryKey: ["bank-counts", examCode, collection],
+    queryFn: () => bankApi.counts(examCode, collection || undefined),
   });
   const { data: stats } = useQuery({
     queryKey: ["training-stats", linkId],
@@ -96,6 +100,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
         examCode,
         plan: planEntries,
         scope,
+        collectionId: collection || undefined,
+        repeatMistakes,
         exclude:
           picked && planEntries.every((p) => available(p.number) >= 2 * p.count)
             ? picked.map((t) => t.id)
@@ -110,6 +116,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
         examCode,
         plan: replacementPlan(picked ?? [], task),
         scope,
+        collectionId: collection || undefined,
+        repeatMistakes,
         exclude: variants.exclude,
         level: variants.level,
       }),
@@ -136,6 +144,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
         setTitle("");
         setDueAt("");
       }
+      void queryClient.invalidateQueries({ queryKey: ["repeat-plan", linkId] });
       void queryClient.invalidateQueries({ queryKey: ["teacher-homework"] });
       void queryClient.invalidateQueries({ queryKey: ["teacher-trainings"] });
     },
@@ -144,10 +153,18 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
   const examStats = useMemo(() => (stats ?? []).filter((s) => s.examCode === examCode), [stats, examCode]);
   const totalInBank = counts?.reduce((s, c) => s + taskCount(c, scope), 0) ?? 0;
   const busy = pick.isPending || replace.isPending || create.isPending;
-  const weakest = [...examStats]
-    .filter((s) => s.correct < s.total && available(s.number))
-    .sort((a, b) => a.correct / a.total - b.correct / b.total)
-    .slice(0, 3);
+  const { data: due = [] } = useQuery({
+    queryKey: ["repeat-plan", linkId, examCode, scope, collection, variants.level],
+    enabled: !!linkId,
+    queryFn: () =>
+      trainingsApi.repeatPlan({
+        linkId,
+        examCode,
+        scope,
+        collectionId: collection || undefined,
+        level: variants.level,
+      }),
+  });
   const byTopic = [...(exam?.numbers ?? [])].filter((n) => available(n.number));
   const short = byTopic.length
     ? Array.from(
@@ -188,7 +205,8 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
               value={examCode}
               onChange={(code) => {
                 setExamCode(code);
-                setScope(code.endsWith("_INF") ? "all" : "builtin");
+                setCollection("");
+                setScope("all");
                 setPlan({});
                 setPicked(null);
               }}
@@ -196,6 +214,36 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           )}
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
+          <BankSource
+            exam={examCode}
+            scope={scope}
+            collection={collection}
+            onChange={(v, id) => {
+              setScope(v);
+              setCollection(id);
+              setPlan({});
+              setPicked(null);
+            }}
+          />
+          <label className="flex items-start gap-2 rounded-xl bg-surface-muted p-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1 accent-primary"
+              checked={repeatMistakes}
+              onChange={(e) => {
+                setRepeat(e.target.checked);
+                setPicked(null);
+              }}
+            />
+            <span>
+              <strong>Сначала ошибки</strong>
+              <span className="block text-xs text-text-muted">
+                По выбранным номерам. Верные решения повторятся после новых задач.
+              </span>
+            </span>
+          </label>
+        </div>
         {students && !students.some((s) => s.status === "ACTIVE") && (
           <Link className="text-sm text-primary font-semibold" href="/teacher/students/invite">
             Пригласить первого ученика →
@@ -236,15 +284,16 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
                 >
                   Вариант целиком · {exam.numbers.length}
                 </button>
-                {weakest.length > 0 && (
+                {due.length > 0 && (
                   <button
                     type="button"
                     className={preset}
-                    onClick={() =>
-                      applyPlan(weakest.map((t) => [t.number, Math.min(2, available(t.number))]))
-                    }
+                    onClick={() => {
+                      setRepeat(true);
+                      applyPlan(due.map((t) => [t.number, t.count]));
+                    }}
                   >
-                    Повторить ошибки
+                    Повторить ошибки · {due.reduce((sum, t) => sum + t.count, 0)}
                   </button>
                 )}
                 {planTotal > 0 && (
@@ -332,7 +381,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
           <summary>
             Название, срок и настройки{dueAt ? " · до " + new Date(dueAt).toLocaleDateString("ru-RU") : ""}
           </summary>
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_14rem_13rem] mt-3">
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_14rem] mt-3">
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -348,21 +397,6 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
               className={inputClass}
               aria-label="Срок (необязательно)"
             />
-            <select
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as BankScope);
-                setPlan({});
-                setPicked(null);
-              }}
-              className={inputClass}
-              aria-label="Из какого банка"
-            >
-              {exam?.subject === "Математика" && <option value="builtin">Встроенные · 2027</option>}
-              <option value="all">Весь банк</option>
-              <option value="base">Только базовый</option>
-              <option value="own">Только мои</option>
-            </select>
           </div>
 
           <div className="my-3">{variants.controls}</div>
@@ -435,6 +469,11 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
               {shortage.map((s) => `№${s.number} — нашлось ${s.found} из ${s.requested}`).join("; ")}.
             </p>
           )}
+          {picked.some((t) => t.repeatMistake) && (
+            <p className="text-sm font-bold text-primary">
+              На повторение ошибок — {picked.filter((t) => t.repeatMistake).length}
+            </p>
+          )}
           {picked.length > 0 && (
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -464,7 +503,7 @@ export function TrainingBuilder({ homework = false }: { homework?: boolean }) {
                   </span>
                   {task.seenBefore && (
                     <span className="rounded-full bg-[var(--marker-yellow)]/30 px-2 py-0.5 text-[11px] font-bold text-warning">
-                      уже попадалось
+                      {task.repeatMistake ? "Повтор ошибки" : "Уже попадалось"}
                     </span>
                   )}
                   <span className="ml-auto flex gap-1">

@@ -15,6 +15,7 @@ export function snapshotTask(t: BankTask) {
     answerType: t.answerType,
     answer: t.answer,
     solution: t.solution,
+    hint: t.hint,
   };
 }
 
@@ -47,7 +48,11 @@ export function studentSnapshot(value: Prisma.JsonValue, submitted: boolean) {
     attachments,
     answerType,
     ...(submitted
-      ? { answer: snapshot.answer, solution: snapshot.solution }
+      ? {
+          answer: snapshot.answer,
+          solution: snapshot.solution,
+          hint: snapshot.hint,
+        }
       : {}),
   };
 }
